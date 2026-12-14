@@ -25,7 +25,7 @@ variable "root_volume_gb" {
 variable "allowed_cidr" {
   description = "CIDR allowed to reach the API, HAProxy stats, and monitoring ports"
   type        = string
-  default     = "103.233.119.122/32"
+  # No default: pass your own /32, e.g. -var="allowed_cidr=$(curl -s https://checkip.amazonaws.com)/32".
 }
 
 variable "exposed_ports" {

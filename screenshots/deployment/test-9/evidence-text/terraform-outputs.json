@@ -2,7 +2,7 @@
   "allowed_cidr": {
     "sensitive": false,
     "type": "string",
-    "value": "103.77.3.222/32"
+    "value": "REDACTED-OPERATOR-IP/32"
   },
   "api_dns_name": {
     "sensitive": false,

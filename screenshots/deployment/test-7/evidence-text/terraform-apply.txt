@@ -489,7 +489,7 @@ Terraform will perform the following actions:
       + ingress                = [
           + {
               + cidr_blocks      = [
-                  + "103.233.119.122/32",
+                  + "REDACTED-OPERATOR-IP/32",
                 ]
               + description      = "Operator access to port 15672"
               + from_port        = 15672
@@ -502,7 +502,7 @@ Terraform will perform the following actions:
             },
           + {
               + cidr_blocks      = [
-                  + "103.233.119.122/32",
+                  + "REDACTED-OPERATOR-IP/32",
                 ]
               + description      = "Operator access to port 3001"
               + from_port        = 3001
@@ -515,7 +515,7 @@ Terraform will perform the following actions:
             },
           + {
               + cidr_blocks      = [
-                  + "103.233.119.122/32",
+                  + "REDACTED-OPERATOR-IP/32",
                 ]
               + description      = "Operator access to port 8081"
               + from_port        = 8081
@@ -528,7 +528,7 @@ Terraform will perform the following actions:
             },
           + {
               + cidr_blocks      = [
-                  + "103.233.119.122/32",
+                  + "REDACTED-OPERATOR-IP/32",
                 ]
               + description      = "Operator access to port 9091"
               + from_port        = 9091
@@ -582,7 +582,7 @@ Terraform will perform the following actions:
       + ingress                = [
           + {
               + cidr_blocks      = [
-                  + "103.233.119.122/32",
+                  + "REDACTED-OPERATOR-IP/32",
                 ]
               + description      = "API clients through the per-node HAProxy"
               + from_port        = 8080
@@ -648,7 +648,7 @@ Terraform will perform the following actions:
 Plan: 12 to add, 0 to change, 0 to destroy.
 
 Changes to Outputs:
-  + allowed_cidr            = "103.233.119.122/32"
+  + allowed_cidr            = "REDACTED-OPERATOR-IP/32"
   + api_url                 = (known after apply)
   + api_urls                = {
       + node1 = (known after apply)
@@ -713,7 +713,7 @@ Apply complete! Resources: 12 added, 0 changed, 0 destroyed.
 
 Outputs:
 
-allowed_cidr = "103.233.119.122/32"
+allowed_cidr = "REDACTED-OPERATOR-IP/32"
 api_url = "http://13.207.2.119:8080"
 api_urls = {
   "node1" = "http://13.207.2.119:8080"

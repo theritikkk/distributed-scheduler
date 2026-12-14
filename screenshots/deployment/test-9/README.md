@@ -1,5 +1,8 @@
 # AWS HA Lab Evidence — Redis Cluster, Instance Termination, Real Delivery, Soak, PITR (2026-12-13/14)
 
+> Account IDs and the operator's IP address were redacted on 2026-12-14
+> (`REDACTED-ACCOUNT-A`/`-B`, `REDACTED-OPERATOR-IP`). Every other value is as captured.
+
 Live evidence from the three-node AWS HA lab, captured on **2026-12-13 and
 2026-12-14** during the current hardening pass. Test-9 closes the four test-8
 caveats: Redis Cluster is measured in AWS, a whole EC2 instance is terminated
@@ -15,7 +18,7 @@ Redis Cluster failover.
 > and alert-state evidence comes from test-9c. The test-8 report remains the
 > container-level AZ-loss measurement; do not mix numbers across runs.
 
-> **This is AWS evidence from account `845724369720`, not a benchmark or an
+> **This is AWS evidence from account `REDACTED-ACCOUNT-A`, not a benchmark or an
 > availability guarantee.** The lab is three one-time Spot instances in one
 > region, with a self-signed certificate and no managed load balancer. The
 > instance-termination drill approximates an AZ loss; it is not a real
@@ -43,7 +46,7 @@ Redis Cluster failover.
 
 | Resource | Value |
 |---|---|
-| AWS account / region | `845724369720` / `ap-south-1` |
+| AWS account / region | `REDACTED-ACCOUNT-A` / `ap-south-1` |
 | Availability zones | `ap-south-1a`, `ap-south-1b`, `ap-south-1c` |
 | Compute | 3 × Spot `m7i-flex.large` (2 vCPU, 8 GiB), Amazon Linux 2023 |
 | Deployment | Docker Compose over AWS SSM Run Command |
@@ -53,7 +56,7 @@ Redis Cluster failover.
 | API | 3 replicas behind per-node HAProxy `:8080`; nginx TLS `:8443` on every node |
 | Observability | Prometheus 2.55.1, Alertmanager 0.27.0, Grafana, 60 rules (27 critical / 33 warning), 35 scrape targets |
 | PITR bucket | `s3://scheduler-ha-lab-pitr-00b76fd6`; final prefix `wal-test9c` |
-| Operator access | `allowed_cidr = 103.77.3.222/32` at capture; `scheduler-ha` assumed role |
+| Operator access | `allowed_cidr = REDACTED-OPERATOR-IP/32` at capture; `scheduler-ha` assumed role |
 
 ### Test-9a nodes (first cluster; termination target)
 

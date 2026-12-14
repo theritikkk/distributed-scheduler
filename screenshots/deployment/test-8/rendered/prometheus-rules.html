@@ -21,7 +21,7 @@ th { color: #8cc8ff; font-weight: 600; background: #0d1729; }
 footer { margin-top: 14px; color: #61748e; font-size: 11.5px; }
 </style></head><body>
 <header><h1>Alert and scrape inventory</h1><div class="sub">60 alert rules (27 critical / 33 warning) and 35/35 scrape targets up</div>
-<div class="badge">AWS HA lab &middot; ap-south-1 &middot; 2026-12-12 &middot; account 845724369720</div></header>
+<div class="badge">AWS HA lab &middot; ap-south-1 &middot; 2026-12-12 &middot; account REDACTED-ACCOUNT-A</div></header>
 <h2 style='font-size:14px;color:#8cc8ff'>Alert rules</h2><pre>groups=1 alerts=60 recording=0
 severity=critical:27,warning:33
 warning  AdmissionRejectionsHigh
@@ -85,5 +85,5 @@ critical WALArchiveStalled
 warning  WorkerAckRateZero
 critical WorkerConsumerDown</pre><h2 style='font-size:14px;color:#8cc8ff'>Scrape targets</h2><pre>total=35 up=35 down=0
 jobs=api-gateway,coordinator,haproxy,nginx,node,patroni,pgbouncer,prometheus,rabbitmq,redis,worker</pre><h2 style='font-size:14px;color:#8cc8ff'>Active alerts</h2><pre>{&quot;status&quot;:&quot;success&quot;,&quot;data&quot;:{&quot;alerts&quot;:[{&quot;labels&quot;:{&quot;alertname&quot;:&quot;CoordinatorConsumerReconnects&quot;,&quot;severity&quot;:&quot;warning&quot;},&quot;annotations&quot;:{&quot;description&quot;:&quot;RabbitMQ connections are unstable. Check broker health, network, and consumer error logs.&quot;,&quot;summary&quot;:&quot;Coordinator consumers are reconnecting repeatedly&quot;},&quot;state&quot;:&quot;firing&quot;,&quot;activeAt&quot;:&quot;2026-12-12T09:15:57.583301485Z&quot;,&quot;value&quot;:&quot;8.259948717948717e+00&quot;}]}}</pre>
-<footer>Source: screenshots/deployment/test-8/evidence-text. Rendered from captured command output; no values were edited.</footer>
+<footer>Source: screenshots/deployment/test-8/evidence-text. Rendered from captured command output; the AWS account ID and operator IP were redacted on 2026-12-14, and no other values were edited.</footer>
 </body></html>

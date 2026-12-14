@@ -1,8 +1,8 @@
 OK    region: ap-south-1
 
 ==> caller identity
-OK    caller: arn:aws:sts::845724369720:assumed-role/scheduler-ha-deployer/botocore-session-1797067207
-OK    account: 845724369720
+OK    caller: arn:aws:sts::REDACTED-ACCOUNT-A:assumed-role/scheduler-ha-deployer/botocore-session-1797067207
+OK    account: REDACTED-ACCOUNT-A
 OK    the caller is using an assumed role
 OK    AWS profile: scheduler-ha
 

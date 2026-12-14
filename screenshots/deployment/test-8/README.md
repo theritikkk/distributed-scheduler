@@ -1,5 +1,8 @@
 # AWS HA Lab Evidence — TLS, PITR, Scoped Access, Four Drills (2026-12-12)
 
+> Account IDs and the operator's IP address were redacted on 2026-12-14
+> (`REDACTED-ACCOUNT-A`/`-B`, `REDACTED-OPERATOR-IP`). Every other value is as captured.
+
 Live evidence from the three-node AWS HA lab, captured on **2026-12-12** during
 the 2026-12 hardening pass (committed in `884eafd`): per-node nginx TLS, S3-backed WAL-G
 PITR, scoped AWS access, Alertmanager routing, and four production drills against
@@ -11,8 +14,8 @@ the real cluster.
 > restore on a fresh prefix after rebuild. See
 > [`../test-9/README.md`](../test-9/README.md).
 
-> **This is AWS evidence from account `845724369720`, not the account used for
-> test-7 (`028591095279`).** Every number and log line in this folder comes from
+> **This is AWS evidence from account `REDACTED-ACCOUNT-A`, not the account used for
+> test-7 (`REDACTED-ACCOUNT-B`).** Every number and log line in this folder comes from
 > the live `ap-south-1` lab. It is a single validation run, not a benchmark or an
 > availability guarantee. The lab was still running when this evidence was
 > captured; nothing was destroyed then. It was destroyed on 2026-12-14, after test-9.
@@ -41,7 +44,7 @@ the real cluster.
 
 | Resource | Value |
 |---|---|
-| AWS account / region | `845724369720` / `ap-south-1` |
+| AWS account / region | `REDACTED-ACCOUNT-A` / `ap-south-1` |
 | Availability zones | `ap-south-1a`, `ap-south-1b`, `ap-south-1c` |
 | Compute | 3 × Spot `m7i-flex.large` (2 vCPU, 8 GiB), Amazon Linux 2023 |
 | Terraform resources | 28 (instances, EBS, security groups, IAM role/profile, artifact + PITR buckets, encryption/versioning/lifecycle) |
@@ -52,7 +55,7 @@ the real cluster.
 | API | 3 replicas behind per-node HAProxy `:8080`; nginx TLS `:8443` on every node |
 | Workers | 9 workers × 2 slots = 18 `scheduler.tasks` consumers |
 | Observability | Prometheus 2.55.1, Alertmanager 0.27.0, Grafana, 60 rules, 35 scrape targets |
-| Operator access | `allowed_cidr = 103.77.3.222/32` at capture |
+| Operator access | `allowed_cidr = REDACTED-OPERATOR-IP/32` at capture |
 | PITR bucket | `s3://scheduler-ha-lab-pitr-00b76fd6/wal` |
 
 ### Nodes
@@ -279,7 +282,7 @@ primary-scoped rules.
 ## Scoped AWS access and TLS
 
 The deploy and drills ran as
-`arn:aws:sts::845724369720:assumed-role/scheduler-ha-deployer/...`, not as the
+`arn:aws:sts::REDACTED-ACCOUNT-A:assumed-role/scheduler-ha-deployer/...`, not as the
 admin user. The preflight passed with **0 errors, 0 warnings**:
 
 ```text

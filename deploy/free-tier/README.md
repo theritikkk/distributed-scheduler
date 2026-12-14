@@ -63,7 +63,7 @@ The instance, public IPv4 address, EBS volume, S3 storage, and data transfer con
 account's free-plan credits. Stop or destroy the stack when it is not needed:
 
 ```bash
-terraform destroy
+terraform destroy -var="allowed_cidr=$(curl -s https://checkip.amazonaws.com)/32"
 ```
 
 This is a demo, not a production HA topology. For actual HA, see

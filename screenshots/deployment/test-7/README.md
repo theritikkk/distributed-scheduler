@@ -1,5 +1,8 @@
 # AWS HA Lab Evidence — Four Failover Drills (2026-11-12)
 
+> Account IDs and the operator's IP address were redacted on 2026-12-14
+> (`REDACTED-ACCOUNT-A`/`-B`, `REDACTED-OPERATOR-IP`). Every other value is as captured.
+
 Live evidence from the three-node AWS HA lab, captured on **2026-11-12** during
 the v1.6.0 AWS re-validation run (Phase 7 stayed off). Four drills were executed
 against the real cluster: PostgreSQL primary loss, RabbitMQ queue-leader loss with
@@ -22,7 +25,7 @@ node failure through the nginx entry point.
 
 | Resource | Value |
 |----------|-------|
-| AWS account / region | `028591095279` / `ap-south-1` |
+| AWS account / region | `REDACTED-ACCOUNT-B` / `ap-south-1` |
 | Availability zones | `ap-south-1a`, `ap-south-1b`, `ap-south-1c` |
 | Compute | 3 × Spot `m7i-flex.large` (2 vCPU, 8 GiB), Amazon Linux 2023 |
 | Deployment | Docker Compose, driven over AWS SSM Run Command |
@@ -33,7 +36,7 @@ node failure through the nginx entry point.
 | Workers | 9 workers × 2 slots = 18 `scheduler.tasks` consumers |
 | Observability | Prometheus `:9091`, Grafana `:3001`, 54 rules, 29 scrape targets |
 | Schema | migrations through `0013` (Phase 7 tables and headers) |
-| Operator access | `allowed_cidr = 103.233.119.122/32` at deploy time |
+| Operator access | `allowed_cidr = REDACTED-OPERATOR-IP/32` at deploy time |
 
 ### Nodes
 

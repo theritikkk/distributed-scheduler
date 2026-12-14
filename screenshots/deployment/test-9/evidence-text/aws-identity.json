@@ -1,5 +1,5 @@
 {
     "UserId": "AROA4J2IZYM4AUWVPA7QV:botocore-session-1797123575",
-    "Account": "845724369720",
-    "Arn": "arn:aws:sts::845724369720:assumed-role/scheduler-ha-deployer/botocore-session-1797123575"
+    "Account": "REDACTED-ACCOUNT-A",
+    "Arn": "arn:aws:sts::REDACTED-ACCOUNT-A:assumed-role/scheduler-ha-deployer/botocore-session-1797123575"
 }
