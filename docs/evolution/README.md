@@ -11,7 +11,8 @@ flowchart LR
     v120 --> v130["v1.3.0<br/>backpressure + admission"]
     v130 --> v140["v1.4.0<br/>HA lab validation"]
     v140 --> v150["v1.5.0<br/>data-plane hardening"]
-    v150 --> v160["v1.6.0<br/>optional scaling<br/>(current)"]
+    v150 --> v160["v1.6.0<br/>optional scaling"]
+    v160 --> v170["v1.7.0<br/>AWS hardening + audit fixes<br/>(current)"]
 ```
 
 | Version | Theme | Status | Evidence |
@@ -23,6 +24,7 @@ flowchart LR
 | [v1.4.0](v1.4.0-ha-lab.md) | Patroni/etcd, RabbitMQ quorum, Redis Sentinel, HAProxy | validated in AWS lab | [HA.md](../HA.md), [failover runbook](../runbooks/failover.md) |
 | [v1.5.0](v1.5.0-data-plane-hardening.md) | Redis Cluster, quorum hardening, PgBouncer, PITR, nginx LB, HA observability | PgBouncer/nginx/quorum leader loss/observability re-run in AWS 2026-11-12; PITR and quorum partition measured 2026-12-12; Redis Cluster measured 2026-12-13 | this directory, [internals](../internals/) |
 | [v1.6.0](v1.6.0-optional-scaling.md) | Opt-in read/idempotency caches, weighted tenant quotas, sharded ingress, W3C tracing, bounded archival | Phase 7 locally validated; the v1.6.0 code was re-validated in AWS 2026-11-12 with Phase 7 off | [Phase 7 internals](../internals/09-cache-quotas-tracing-archival.md), [runbook](../runbooks/phase7-scaling.md), [test-7](../../screenshots/deployment/test-7/README.md) |
+| [v1.7.0](v1.7.0-aws-hardening-and-audit-fixes.md) | Per-node TLS, S3 PITR, alert routing, scoped AWS access, measured drills; ingress, `DELETE`, command and topology fixes | drills measured in AWS 2026-12-12 to 2026-12-14; audit fixes locally validated 2026-12-14 | [test-8](../../screenshots/deployment/test-8/README.md), [test-9](../../screenshots/deployment/test-9/README.md) |
 
 ## How to read the versions
 
@@ -36,8 +38,8 @@ flowchart LR
 - **v1.5.0** hardens the data plane. The 2026-11-12 AWS re-validation exercised
   PgBouncer, nginx, quorum-queue leader loss, and HA observability; Redis Cluster,
   PITR, and a quorum network partition were locally validated only at that time (PITR
-  and the quorum partition were later measured on 2026-12-12; Redis Cluster remains
-  local). It adds Redis Cluster compatibility, quorum-only TTL/delivery declarations,
+  and the quorum partition were later measured on 2026-12-12, and Redis Cluster on
+  2026-12-13). It adds Redis Cluster compatibility, quorum-only TTL/delivery declarations,
   PgBouncer transaction pooling, a PITR design and local drill, an nginx software load
   balancer, and Patroni/HAProxy/PgBouncer/Redis metrics and alerts.
 - **v1.6.0** implements the optional Phase 7 accelerators while keeping
@@ -48,23 +50,20 @@ flowchart LR
   open. The v1.6.0 code was re-validated in the AWS HA lab on 2026-11-12 with
   these features off.
 
-**Current hardening pass (2026-12-11 to 2026-12-14, commits `884eafd` and `8e51195`).**
-This is not a new version page yet. It adds per-node nginx TLS, S3-backed WAL-G PITR, optional Route53 DNS,
-PagerDuty/Slack routing, a scoped AWS deployer role, and AWS drill scripts for PITR,
-Redis Cluster, quorum partition, and AZ loss. The PITR restore, quorum partition,
-per-node TLS, Redis Sentinel, and container-level AZ loss paths were then measured on the
-live AWS lab on 2026-12-12: 7 s PITR promotion, a 23 s quorum minority window with 0
-accepted messages lost, 3/3 HTTPS endpoints, a 10 s Sentinel failover, and AZ-loss RTOs
-of 17 s (PostgreSQL), 20 s (API), and 24 s (RabbitMQ) with a 47 s node rejoin. The
-2026-12-13 test-9 run then measured Redis Cluster (12 s failover), whole-instance
-termination (33/38/42/46 s), real PagerDuty/webhook delivery, and a 15-minute soak with a
-mid-run failover. PITR was revalidated after the rebuild on 2026-12-14 (7 s, marker row recovered),
-and the lab and its buckets were destroyed the same day. Reports:
-[`test-8`](../../screenshots/deployment/test-8/README.md) and
-[`test-9`](../../screenshots/deployment/test-9/README.md). The v1.5.0/v1.6.0 AWS
-measurements above remain historical and must not be mixed with these runs. See
-[HA.md](../HA.md), the [drill README](../../deploy/ha-lab/drills/README.md), and the
-[AWS access runbook](../runbooks/aws-access.md).
+- **v1.7.0** is the AWS hardening pass of 2026-12-11 to 2026-12-14 (commits `884eafd`
+  and `8e51195`): per-node nginx TLS, S3-backed WAL-G PITR, optional Route53 DNS,
+  PagerDuty/Slack routing, a scoped AWS deployer role, and drill scripts, measured live
+  in [test-8](../../screenshots/deployment/test-8/README.md) and
+  [test-9](../../screenshots/deployment/test-9/README.md) (7 s PITR, 23 s quorum
+  minority window with 0 accepted messages lost, 10 s Sentinel and 12 s Redis Cluster
+  failover, container AZ-loss RTOs of 17/20/24 s, instance-termination RTOs of
+  33/38/42/46 s, real PagerDuty/webhook delivery, and a 15-minute soak with a mid-run
+  failover). The lab and its buckets were destroyed on 2026-12-14. It also records the
+  2026-12-14 audit fixes, verified locally: the global ingress key now caps total
+  traffic, `DELETE` cancels timers, commands accept `argv` and a `COMMAND_ALLOWLIST`,
+  dead settings were removed, queue settings are checked against one definition, and
+  soak runs count completions. The v1.5.0/v1.6.0 AWS measurements remain historical
+  and must not be mixed with these runs.
 
 ## Version policy
 

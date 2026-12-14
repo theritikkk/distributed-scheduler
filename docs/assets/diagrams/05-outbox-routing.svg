@@ -27,7 +27,7 @@ text{fill:var(--ink);font:13px Overpass,"Segoe UI",Helvetica,Arial,sans-serif}
 <path class="l0" d="M250 52H272M250 108H272M250 164H272M250 220H272M250 276H272M250 332H272M250 388H272M250 444H272M272 52V444"/>
 <path class="l" d="M272 250H294"/>
 <rect class="b" x="10" y="30" width="240" height="44" rx="6"/><text class="h" x="22" y="49">API · create or update</text><text class="m" x="22" y="66">task.scheduled</text>
-<rect class="b" x="10" y="86" width="240" height="44" rx="6"/><text class="h" x="22" y="105">API · status → cancelled</text><text class="m" x="22" y="122">task.cancelled</text>
+<rect class="b" x="10" y="86" width="240" height="44" rx="6"/><text class="h" x="22" y="105">API · cancel or delete</text><text class="m" x="22" y="122">task.cancelled</text>
 <rect class="b" x="10" y="142" width="240" height="44" rx="6"/><text class="h" x="22" y="161">Due consumer</text><text class="m" x="22" y="178">task.dispatch</text>
 <rect class="b" x="10" y="198" width="240" height="44" rx="6"/><text class="h" x="22" y="217">Reaper</text><text class="m" x="22" y="234">task.dispatch</text>
 <rect class="b" x="10" y="254" width="240" height="44" rx="6"/><text class="h" x="22" y="273">Result consumer · recurring</text><text class="m" x="22" y="290">task.scheduled</text>

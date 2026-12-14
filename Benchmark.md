@@ -258,7 +258,9 @@ harness killed a Redis Cluster master. Values are from
 This is a soak smoke test of the submission path under a data-plane failover, not a
 capacity figure: one load profile and 15 minutes. RabbitMQ ready and `scheduler.tasks`
 depth were 0 at the end of the run, but execution rows were not counted against the
-20,167 submissions the way test-7 counted them. Full evidence:
+20,167 submissions the way test-7 counted them. `tests/load/verify_soak.py` now does that
+check for every soak run (see [tests/load](tests/load/README.md)); a local 40-second run on
+2026-12-14 verified 763/763 tasks completed with exactly one execution each. Full evidence:
 [`screenshots/deployment/test-9/`](screenshots/deployment/test-9/README.md).
 
 ---

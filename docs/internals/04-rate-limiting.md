@@ -28,15 +28,16 @@ body validation.
 
 | Scope | Key | Default |
 | --- | --- | --- |
-| `global:ingress` | `rl:global:ingress:<ip-hash>:shard:<n>` | 2,000 rps, burst 4,000, split across 16 shards |
+| `global:ingress` | `rl:global:ingress:shard:<n>` (the client-IP hash picks `n`) | 2,000 rps, burst 4,000 in total, split across 16 shards |
 | `login` | `rl:login:<ip-hash>:<email-hash>` | 5/min, burst 2 |
 | `user:tasks` | `rl:user:<user-id>:tasks` | 60/min, burst 10 |
 | `tenant:tasks` (with `TENANT_QUOTAS_ENABLED=true`) | `rl:tenant:<user-id>:tasks` | tenant row, else 60/min, burst 10 |
 
-**Known gap in the ingress key.** The client-IP hash is part of the Redis key, so each
-client address gets its own set of shard buckets, each holding `burst / shards` tokens
-and refilling at `rps / shards`. With the defaults that bounds a single client at about
-125 rps (burst 250); it does not bound the sum across many clients at 2,000 rps. See
+Every ingress shard is one shared bucket. The client-IP hash only chooses which shard a
+request draws from, so the sum of all shards caps total traffic at 2,000 rps (burst
+4,000), and a single client, always on one shard, is capped at about 125 rps (burst 250).
+Before the 2026-12-14 fix the client hash was also part of the key, which gave every
+client its own budget and no total cap; see
 [09](09-cache-quotas-tracing-archival.md#sharded-global-ingress-limiter).
 
 Hashes are the first 32 hex characters of SHA-256. They keep raw IPs and emails

@@ -70,8 +70,13 @@ sequenceDiagram
 ```
 
 With `OUTBOX_ENABLED=false` (rollback only) the worker publishes the result, retry and
-dead letter directly instead of writing outbox rows. The command string is split on
-whitespace and run with `subprocess.run` as an argument list, without a shell.
+dead letter directly instead of writing outbox rows.
+
+The worker turns `command_payload` into an argument list (`command` split on whitespace,
+or `argv` as given) and runs it with `subprocess.run`, without a shell. A payload that
+can never run — malformed, or an executable missing from `COMMAND_ALLOWLIST` — skips the
+retry branch: it is failed on the first attempt and dead-lettered with reason
+`command_rejected`, and `scheduler_worker_tasks_rejected_total` counts it.
 
 Each worker slot has its own connection, channel, and prefetch of one. This
 keeps a slow command from blocking other slots and bounds unacknowledged work to
@@ -163,13 +168,16 @@ requires draining and recreating the queue.
 | `scheduler.results` | 7 d | 20 |
 | `scheduler.tasks.dlq` | 14 d | none |
 
-The values are duplicated in:
+The values are declared in three places:
 
 - `api-gateway/src/queue.ts`
 - `coordinator/internal/queue/topology.py`
 - `worker/rabbit_topology.py`
 
-Keep them in sync.
+`tests/topology/expected-topology.json` is the shared definition: a pytest
+(`tests/topology/`) checks the coordinator and worker declarations against it and a
+vitest (`api-gateway/tests/topology.test.ts`) checks the API's, in both classic and
+quorum mode. Change all three and the JSON together.
 
 ## Code references
 

@@ -190,11 +190,14 @@ config validation errors.
 
 Verify:
 
-- Each shard bucket holds `GLOBAL_INGRESS_BURST / shards` tokens. The Redis key also
-  contains the client-IP hash, so every client gets its own shard bucket: one client is
-  capped near `GLOBAL_INGRESS_RPS / shards`, and the total across clients is not capped
-  (see [internals/04](../internals/04-rate-limiting.md)). `GLOBAL_INGRESS_SHARDS=1`
-  gives each client the full `GLOBAL_INGRESS_RPS`; it is not a single shared key.
+- Redis holds exactly `GLOBAL_INGRESS_SHARDS` ingress keys,
+  `rl:global:ingress:shard:0` … `:shard:<n-1>`
+  (`redis-cli --scan --pattern 'rl:global:ingress*'`). The aggregate burst is
+  `GLOBAL_INGRESS_BURST`; one client lands on one shard and gets at most
+  `GLOBAL_INGRESS_RPS / shards`. `GLOBAL_INGRESS_SHARDS=1` is a single shared key.
+- Upgrading from a build before 2026-12-14 changes the key names; the old per-client
+  keys expire on their own after one refill window. In `enforce` mode the total is now
+  really capped, so check peak traffic against `GLOBAL_INGRESS_RPS` first.
 - Redis Cluster: the shard suffix keeps keys spread; no hash tag is required
   because each call touches one key.
 
@@ -353,7 +356,7 @@ All rollbacks are flag-first; no schema rollback is required.
 | Idempotency cache | `IDEMPOTENCY_CACHE_ENABLED=false` | durable keys still enforce replay |
 | Tenant quotas | `TENANT_QUOTAS_ENABLED=false` | static per-user limiter resumes if `RATE_LIMIT_ENABLED=true` |
 | Quota enforcement only | `RATE_LIMIT_MODE=observe` | records decisions without 429 |
-| Sharded limiter | `GLOBAL_INGRESS_SHARDS=1` | one bucket per client IP instead of one per client per shard (still per client; see internals/04) |
+| Sharded limiter | `GLOBAL_INGRESS_SHARDS=1` | one shared ingress key, `rl:global:ingress:shard:0` |
 | Tracing | `OTEL_ENABLED=false` | no-op fallback; no request impact |
 | Archival | `ARCHIVE_ENABLED=false` | live tables resume growing; no data loss |
 

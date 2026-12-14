@@ -241,3 +241,8 @@ curl -s -X POST http://YOUR_EC2_IP:3000/api/v1/tasks \
 # 4 attempts (the first plus 3 retries, waits of up to 5, 10 and 20 s),
 # then check scheduler.tasks.dlq in the RabbitMQ UI
 ```
+
+With `COMMAND_ALLOWLIST` set (say `COMMAND_ALLOWLIST=echo,printf`), a command that is
+not on the list is different: the API rejects it with `400` if it has the same list, and
+a worker that receives one fails it on the first attempt, without retries, and
+dead-letters it with reason `command_rejected`.

@@ -110,7 +110,7 @@ Eight responsibilities running in parallel threads:
 - On startup: registers the base worker ID in the `workers` table.
 - Runs `WORKER_CONCURRENCY` slots (cap 8), each with its own connection, confirm channel, and prefetch of one. Slot IDs are `${WORKER_ID}-${slot}`.
 - Background thread: sends the registration heartbeat to DB every 20 seconds.
-- Each slot consumes from `scheduler.tasks`, atomically claims the pending execution with a lease and attempt row, starts a lease-heartbeat thread, runs the command (split into arguments, no shell), and commits a lease-guarded `task.result` outbox row that the relay publishes to `scheduler.results`.
+- Each slot consumes from `scheduler.tasks`, atomically claims the pending execution with a lease and attempt row, starts a lease-heartbeat thread, runs the command without a shell (`command` split on whitespace, or `argv` as given; `COMMAND_ALLOWLIST` can restrict the executable), and commits a lease-guarded `task.result` outbox row that the relay publishes to `scheduler.results`.
 - Uses a bounded `psycopg2.pool.ThreadedConnectionPool`; command output is capped by `MAX_OUTPUT_BYTES`.
 - On failure: updates the execution to `pending` with `next_attempt_at`, closes the attempt row, and commits a `task.retry` outbox event with an exponential ceiling plus jitter (`RETRY_JITTER_MODE`, default `full`). The timer poller republishes it when due. After the initial attempt plus `TASK_MAX_RETRIES` retries, it commits `task.dead_letter` and a failed `task.result`; the relay routes the first to `scheduler.tasks.dlq`.
 - Each worker exposes its own Prometheus metrics endpoint (ports 9101–9110) so Grafana can show per-replica utilization.

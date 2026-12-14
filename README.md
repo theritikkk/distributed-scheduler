@@ -89,7 +89,7 @@ The API also talks to Redis for optional shared rate-limit buckets and Phase 7 r
 
 **Layered overload protection** — the API can enforce global, login, and per-user token buckets in Redis with a smaller local fallback and a circuit breaker. Admission control rejects task creation with 503/429 when the DB pool or task queue is saturated. The coordinator samples queue depth and DB utilization with hysteresis and can pause due/result/outbox/reconciliation consumers in `enforce` mode while keeping heartbeats alive. Both features default to off/observe and are one env change away from rollback.
 
-**Opt-in Phase 7 accelerators** — PostgreSQL remains authoritative; every feature below is default-off and fails open. Short-TTL Redis caches serve task reads and execution pages (update/delete invalidate the task key and bump a per-task generation), and completed `Idempotency-Key` responses are cached with their request hash while the durable `idempotency_keys` row stays authoritative. Weighted `tenant_quotas` rows multiply a tenant's base task rate and burst, but only for admission; broker dispatch stays FIFO. The ingress bucket is split across `GLOBAL_INGRESS_SHARDS` Redis keys (default 16), with the total burst divided across them; because the client-IP hash is also part of each key, it currently caps each client rather than the total ([internals/04](docs/internals/04-rate-limiting.md)). W3C `traceparent` headers ride the outbox and `scheduled_events` into the coordinator and worker, so one trace spans API → timer delay → execution → result. Terminal execution/attempt/outbox history is copied to archive tables in bounded transactions; pending/running work and pending timers are never selected. Archival is used instead of time-partitioning `task_executions` because the unique `(task_id, scheduled_for)` and active-execution indexes cannot be preserved unchanged under a new partition key.
+**Opt-in Phase 7 accelerators** — PostgreSQL remains authoritative; every feature below is default-off and fails open. Short-TTL Redis caches serve task reads and execution pages (update/delete invalidate the task key and bump a per-task generation), and completed `Idempotency-Key` responses are cached with their request hash while the durable `idempotency_keys` row stays authoritative. Weighted `tenant_quotas` rows multiply a tenant's base task rate and burst, but only for admission; broker dispatch stays FIFO. The ingress bucket is split across `GLOBAL_INGRESS_SHARDS` Redis keys (default 16), with the total burst divided across them; the client-IP hash only picks the shard, so all clients share one total budget and a single client gets at most `1/shards` of it ([internals/04](docs/internals/04-rate-limiting.md)). W3C `traceparent` headers ride the outbox and `scheduled_events` into the coordinator and worker, so one trace spans API → timer delay → execution → result. Terminal execution/attempt/outbox history is copied to archive tables in bounded transactions; pending/running work and pending timers are never selected. Archival is used instead of time-partitioning `task_executions` because the unique `(task_id, scheduled_for)` and active-execution indexes cannot be preserved unchanged under a new partition key.
 
 ---
 
@@ -97,7 +97,7 @@ The API also talks to Redis for optional shared rate-limit buckets and Phase 7 r
 
 | Component | Tech | Role |
 |-----------|------|------|
-| **API Gateway** | Node.js, Express, TypeScript | REST API for task CRUD and auth. JWT authentication, optional layered Redis rate limiting (the legacy 10,000 req/15min window is retained for compatibility), input validation. Exposes `/metrics` for Prometheus. |
+| **API Gateway** | Node.js, Express, TypeScript | REST API for task CRUD and auth. JWT authentication, optional layered Redis rate limiting, input validation. Exposes `/metrics` for Prometheus. |
 | **Coordinator** | Python | Runs the outbox relay and DB-timer poller, consumes `scheduler.due`, creates `task_executions`, and dispatches to `scheduler.tasks`. Consumes `scheduler.results` and applies lease-guarded updates. Runs slow reconciliation, the execution reaper, and worker heartbeat checking in background threads. Exposes metrics on `:9090`. |
 | **Worker** | Python | 10 named replicas (`worker-1` … `worker-10`). Each registers in DB, sends heartbeats, claims executions with leases, heartbeats long-running commands, retries with backoff, and exposes independent metrics on its own port. |
 | **RabbitMQ** | RabbitMQ 3 | Durable queues and persistent messages. Decouples API/coordinator from workers. `RABBITMQ_QUEUE_TYPE=quorum` enables quorum queues on a multi-node cluster. |
@@ -363,15 +363,13 @@ Copy `.env.example` to `.env`. Change every password and `JWT_SECRET` before dep
 | `DB_POOL_MAX` | API gateway PostgreSQL pool size (default `20`) |
 | `DB_IDLE_TIMEOUT_MS` | API gateway idle connection timeout (default `30000`) |
 | `DB_CONNECTION_TIMEOUT_MS` | API gateway connection timeout (default `2000`) |
-| `RATE_LIMIT_WINDOW_MS` | Setting from the removed in-process limiter; still parsed, not enforced (default `900000`) |
-| `RATE_LIMIT_MAX` | Setting from the removed in-process limiter; still parsed, not enforced (default `10000`) |
 | `RATE_LIMIT_ENABLED` | Enable Redis-backed layered rate limiting (default `false`) |
 | `RATE_LIMIT_MODE` | `observe` (headers/metrics only) or `enforce` (`429` on limit) (default `observe`) |
 | `REDIS_URL` | Redis URL used by the shared rate limiter (for example `redis://redis:6379/0`) |
 | `REDIS_CLUSTER_NODES` | Comma-separated Redis Cluster seed list; when set, `REDIS_URL` is ignored |
 | `RATE_LIMIT_REDIS_TIMEOUT_MS` / `LOCAL_FALLBACK_RPS` | Redis call timeout before the local bucket answers, and the per-replica fallback rate (defaults `50`/`20`) |
 | `RATE_LIMIT_FAILURE_THRESHOLD` / `RATE_LIMIT_FAILURE_WINDOW_MS` / `RATE_LIMIT_OPEN_MS` | Circuit breaker: Redis failures within the window before it opens, and how long it stays open (defaults `5`/`10000`/`30000`) |
-| `GLOBAL_INGRESS_RPS` / `GLOBAL_INGRESS_BURST` | API ingress token bucket (defaults `2000`/`4000`), divided across the shards; currently applied per client IP, see [internals/04](docs/internals/04-rate-limiting.md) |
+| `GLOBAL_INGRESS_RPS` / `GLOBAL_INGRESS_BURST` | Total API ingress budget across all clients (defaults `2000`/`4000`), divided evenly across the shards |
 | `RATE_LIMIT_LOGIN_PER_MIN` / `RATE_LIMIT_LOGIN_BURST` | Login limit before bcrypt (defaults `5`/`2`) |
 | `RATE_LIMIT_USER_TASKS_PER_MIN` / `RATE_LIMIT_USER_TASKS_BURST` | Per-user task creation budget (defaults `60`/`10`) |
 | `GLOBAL_INGRESS_SHARDS` | Redis keys the global ingress bucket is split across; `1` disables sharding (default `16`) |
@@ -410,6 +408,7 @@ Copy `.env.example` to `.env`. Change every password and `JWT_SECRET` before dep
 | `RABBITMQ_METRICS_POLL_SEC` | Coordinator RabbitMQ metric poll interval (default `15`) |
 | `COMMAND_TIMEOUT_SEC` | Worker command timeout (default `300`) |
 | `MAX_OUTPUT_BYTES` | Maximum captured stdout+stderr returned by a worker (default `1048576`) |
+| `COMMAND_ALLOWLIST` | Comma-separated executables tasks may run, matched exactly against the first argument (`echo` does not allow `/tmp/x/echo`). Empty (default) allows any. The worker enforces it; set the same value on the API to reject at submission |
 | `WORKER_CONCURRENCY` | Consumer threads per worker process, `1`–`8` (default `1`) |
 | `HEARTBEAT_INTERVAL_SEC` | Worker registration heartbeat interval (default `20`) |
 | `EXECUTION_LEASE_SEC` | Worker execution lease duration (default `60`) |
@@ -453,7 +452,7 @@ All task endpoints require `Authorization: Bearer <token>`. Full spec: [docs/ope
 | `POST` | `/api/v1/tasks` | Create a task |
 | `GET` | `/api/v1/tasks/:id` | Get a single task |
 | `PUT` | `/api/v1/tasks/:id` | Update a task; `"status": "cancelled"` cancels it and its pending timers |
-| `DELETE` | `/api/v1/tasks/:id` | Delete a task with its executions and attempts (writes no cancel event; a pending timer is skipped when it fires) |
+| `DELETE` | `/api/v1/tasks/:id` | Delete a task with its executions and attempts; also writes `task.cancelled`, so its pending timer is cancelled |
 | `GET` | `/api/v1/tasks/:id/executions` | Execution history |
 | `GET` | `/api/v1/tasks/:id/executions/:executionId/attempts` | Per-attempt worker history |
 
@@ -461,11 +460,14 @@ All task endpoints require `Authorization: Bearer <token>`. Full spec: [docs/ope
 Repeating the same key and request body returns the stored `201` response with
 `Idempotent-Replayed: true`; reusing the key with a different body returns `409`.
 
-`command_payload.command` is split on whitespace and run directly on the worker, **without a shell**, so pipes, redirects, quotes, globs and `$VAR` expansion are not interpreted:
+`command_payload` holds exactly one of two forms, and the worker runs it **without a shell**, so pipes, redirects, globs and `$VAR` expansion are never interpreted:
 
 ```json
 { "command": "echo hello world" }
+{ "argv": ["printf", "%s\n", "an argument with spaces"] }
 ```
+
+`command` is split on whitespace (quotes are not parsed); use `argv` when an argument contains spaces. With `COMMAND_ALLOWLIST` set, the first argument must be on the list. A payload the worker cannot run (malformed, or not allowed) fails at once without retries and is dead-lettered with reason `command_rejected`.
 
 `cron_expression` is required for `recurring` tasks (standard 5-field cron) and must be omitted for `one-time`.
 
@@ -500,12 +502,17 @@ cd api-gateway && TEST_DATABASE_URL=postgresql:///scheduler_test npm run test:co
 cd coordinator && TEST_DATABASE_URL=postgresql:///scheduler_test python -m pytest tests
 cd worker && python -m pytest tests
 
-# Migration runner
-TEST_DATABASE_URL=postgresql:///scheduler_test python -m pytest tests/migrations
+# Migration runner and soak verifier
+TEST_DATABASE_URL=postgresql:///scheduler_test python -m pytest tests/migrations tests/load
+
+# Queue declarations: API, coordinator and worker against one shared definition
+python -m pytest tests/topology
 ```
 
 CI runs the same suites with Postgres and RabbitMQ service containers. The concurrent
-task-submission harness is documented in `tests/concurrency/README.md`.
+task-submission harness is documented in `tests/concurrency/README.md`; the soak and its
+completion check (`tests/load/verify_soak.py`) in `tests/load/README.md`; and the queue
+topology check in `tests/topology/README.md`.
 
 ---
 
@@ -648,7 +655,8 @@ whole-instance termination (PostgreSQL 33 s, API 38 s, RabbitMQ 42 s, Redis slot
 46 s), real PagerDuty/webhook delivery, the 15-minute soak above, and PITR again after a
 rebuild (7 s, marker row recovered); see
 [test-9 evidence](screenshots/deployment/test-9/README.md). The lab and its buckets were
-destroyed on 2026-12-14. v1.6.0 also added default-off
+destroyed on 2026-12-14. These runs and the 2026-12-14 audit fixes are recorded in the
+[v1.7.0 record](docs/evolution/v1.7.0-aws-hardening-and-audit-fixes.md). v1.6.0 also added default-off
 Phase 7 accelerators — read/idempotency caches, weighted tenant quotas, sharded ingress,
 W3C tracing, and bounded archival — validated locally against disposable PostgreSQL and
 the repository suites; they stayed off during the AWS re-validation. See the
@@ -736,7 +744,7 @@ Destroy the demo when it is no longer needed:
 
 ```bash
 cd deploy/free-tier
-terraform destroy
+terraform destroy -var="allowed_cidr=$(curl -s https://checkip.amazonaws.com)/32"
 ```
 
 Use a scoped deployment role rather than an admin user for automation, and
@@ -836,7 +844,6 @@ These are known gaps, not hidden guarantees:
 - Jitter spreads load but is not admission control. API admission and coordinator backpressure are available but default to disabled/observe; turn them on only after load testing.
 - Missed recurring slots are skipped, not caught up. A long outage therefore resumes at the next future slot.
 - Delivery is at-least-once. Execution records are deduplicated by `executionId` and lease-guarded, but commands are not sandboxed and their external side effects are not exactly-once. A command can run twice if its lease expires while it is still running (for example after 60 s without a successful lease heartbeat).
-- `DELETE /api/v1/tasks/:id` removes the task, its executions and attempts, but writes no `task.cancelled` event, so its pending timer stays in `scheduled_events` until it fires and the due consumer skips it. Cancel with `PUT` and `"status": "cancelled"` when you want timers cancelled immediately.
 - State changes, outbox rows, and scheduled-event rows are committed transactionally. Reconciliation and the reaper remain direct publisher-confirm operations; if one is lost, the next reconciliation or reaper cycle recovers it.
 - The outbox relay is a single logical consumer by default. It uses per-aggregate advisory locks so multiple relay instances do not process the same aggregate concurrently, and it pauses when task/result queue depth is high in enforce mode.
 - The reaper must remain enabled for stale-dispatch and lease recovery. Disabling it leaves crashed executions stuck until manual intervention.
@@ -845,7 +852,7 @@ These are known gaps, not hidden guarantees:
 - The Phase 7 default tenant quota applies to every user without an enabled `tenant_quotas` row. Enabling `TENANT_QUOTAS_ENABLED` without reviewing those defaults can deny low-volume users earlier than expected; use `RATE_LIMIT_MODE=observe` first.
 - The coordinator DB gate bounds concurrent connections but is not a long-lived `psycopg_pool`; workers do use `psycopg2.pool.ThreadedConnectionPool`.
 - The free-tier EC2 demo and Docker Compose both run a single PostgreSQL and RabbitMQ instance. The HA lab is real but not production-grade: Spot instances and a self-managed nginx/DNS entry point instead of a managed load balancer. Per-node nginx TLS `:8443`, S3-backed WAL-G PITR, a scoped AWS deployer role, and PagerDuty/Slack routing are implemented in the current tree. PostgreSQL/PgBouncer failover, RabbitMQ queue-leader loss, Redis Sentinel failover, and nginx/API-node failure were measured in AWS on 2026-11-12 ([test-7 evidence](screenshots/deployment/test-7/README.md)); PITR restore, a quorum network partition, per-node TLS, Redis Sentinel and container-level AZ loss on 2026-12-12 ([test-8](screenshots/deployment/test-8/README.md)); Redis Cluster, a whole-instance termination, real alert delivery, a 15-minute soak and PITR after a rebuild on 2026-12-13/14 ([test-9](screenshots/deployment/test-9/README.md)). Not measured: a real AZ outage, a multi-hour soak, and the Phase 7 features in AWS. See [the failover runbook](docs/runbooks/failover.md#drill-log) and [the AWS access runbook](docs/runbooks/aws-access.md).
-- Workers execute the configured command with the container's environment and permissions. The command string is split on whitespace and run without a shell, so shell syntax does not work. Command allow-listing, sandboxing, and resource limits are future work.
+- Workers execute the configured command with the container's environment and permissions. Commands run without a shell (`command` is split on whitespace; `argv` is passed as given), and `COMMAND_ALLOWLIST` can restrict which executables run. It is empty by default; set it in production. Sandboxing (for example container-per-task) and resource limits are future work.
 - `database/init.sql` is the baseline schema; future schema changes must use `database/migrations/`.
 
 ---

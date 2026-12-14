@@ -204,8 +204,8 @@ PostgreSQL remains authoritative; the Phase 7 features are default-off and fail 
   access. Quotas affect admission only; the broker remains FIFO.
 - **Sharded global ingress limiter** — the global token bucket is split across
   `GLOBAL_INGRESS_SHARDS` Redis keys (default 16) and routed by a hash of the client key
-  (the client hash is also part of the key, so today each client gets its own budget; see
-  [internals/04](internals/04-rate-limiting.md)),
+  (the client hash only picks the shard; every shard is one shared key, so the total stays
+  at `GLOBAL_INGRESS_RPS`; see [internals/04](internals/04-rate-limiting.md)),
   reducing a single hot key/slot.
 - **W3C tracing** — `traceparent` rides the outbox and `scheduled_events` into the
   coordinator and worker, so one trace spans API → timer delay → execution → result.
@@ -272,11 +272,11 @@ The **60 rules** in `monitoring/prometheus/alerts.yml` cover target health, queu
 
 ## Command Execution Trade-offs
 
-Workers run the `command` string from `command_payload` as a subprocess **without a shell**: the string is split on whitespace and passed to `subprocess.run` as an argument list, with a timeout (`COMMAND_TIMEOUT_SEC`, default 300 s) and captured output capped at `MAX_OUTPUT_BYTES`. Pipes, redirects, quotes, globs and `$VAR` expansion are therefore not interpreted. This is flexible for demonstration but has implications:
+Workers run `command_payload` as a subprocess **without a shell**. The payload is either `{"command": "prog a b"}`, split on whitespace, or `{"argv": ["prog", "a b"]}`, passed as given; either way `subprocess.run` gets an argument list, with a timeout (`COMMAND_TIMEOUT_SEC`, default 300 s) and captured output capped at `MAX_OUTPUT_BYTES`. Pipes, redirects, globs and `$VAR` expansion are never interpreted. `COMMAND_ALLOWLIST` lists the executables that may run, matched exactly against the first argument; the worker enforces it and the API rejects disallowed payloads with `400` when it has the same list. A payload that can never run (malformed, or not on the list) fails on the first attempt without retries and is dead-lettered with reason `command_rejected`. This is flexible for demonstration but has implications:
 
 **Pros**: easy to show end-to-end execution with any executable, no pre-registration of task types required, and no shell-injection surface from metacharacters.
 
-**Cons**: any executable on the worker image can still be run with the container's environment and permissions, so untrusted payloads are a risk. Because whitespace splitting ignores quoting, arguments that contain spaces cannot be passed. Production hardening would add an allowlist of permitted commands (or an argument array in the payload), sandboxing (e.g. container-per-task), and resource limits.
+**Cons**: with an empty allowlist (the default) any executable on the worker image can run with the container's environment and permissions, so untrusted payloads are a risk; set `COMMAND_ALLOWLIST` in production. Allowed executables can still be given any arguments. Remaining hardening is sandboxing (e.g. container-per-task) and resource limits.
 
 ---
 

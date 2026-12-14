@@ -91,10 +91,11 @@ execution row is the unit of work and the unit of lease protection.
 
 Cancelling is `PUT /api/v1/tasks/:id` with `"status": "cancelled"`. It commits a
 `task.cancelled` outbox row in the same transaction, and the relay marks the task's
-pending `scheduled_events` rows cancelled. `DELETE /api/v1/tasks/:id` removes the task
-row, and the foreign keys cascade to its executions and attempts, but it writes no
-outbox event: a pending timer stays until it fires, and the due consumer then finds no
-task and skips it.
+pending `scheduled_events` rows cancelled; the task row and its history stay.
+`DELETE /api/v1/tasks/:id` removes the task row (the foreign keys cascade to its
+executions and attempts) and commits the same `task.cancelled` row in that transaction,
+so its pending timer is cancelled too. Before 2026-12-14 `DELETE` wrote no event and the
+timer was left to fire and be skipped by the due consumer.
 
 ## Why the ID is generated before the insert
 

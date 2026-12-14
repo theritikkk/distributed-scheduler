@@ -28,8 +28,8 @@ components:
           type: string
         command_payload:
           type: object
-          description: The worker splits `command` on whitespace and runs it without a
-            shell.
+          description: Either `command` (split on whitespace) or `argv` (array of
+            strings). Run without a shell.
           example: { "command": "echo hello" }
         schedule_type:
           type: string
@@ -290,9 +290,11 @@ paths:
                   maxLength: 255
                 command_payload:
                   type: object
-                  description: The worker splits `command` on whitespace and runs it
-                    without a shell, so pipes, redirects, quotes, globs and variable
-                    expansion are not interpreted.
+                  description: Exactly one of `command` (a string split on whitespace)
+                    or `argv` (an array of 1-64 strings, passed as given). The worker runs
+                    it without a shell, so pipes, redirects, globs and variable expansion
+                    are not interpreted. With COMMAND_ALLOWLIST set, the first argument
+                    must be on the list or the request is rejected with 400.
                   example: { "command": "echo hello" }
                 schedule_type:
                   type: string
@@ -417,8 +419,9 @@ paths:
     delete:
       summary: Delete task
       description: Removes the task; its executions and attempts are deleted by
-        cascade. No `task.cancelled` event is written, so a pending timer is skipped by
-        the due consumer when it fires. Use PUT with `status` `cancelled` to cancel.
+        cascade, and a `task.cancelled` outbox event in the same transaction cancels
+        its pending timer. Use PUT with `status` `cancelled` to keep the task and its
+        history.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id

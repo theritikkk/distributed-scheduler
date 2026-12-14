@@ -190,7 +190,7 @@ ingress limiter now builds `GLOBAL_INGRESS_SHARDS` independent token buckets:
 capacity_per_shard = ceil(GLOBAL_INGRESS_BURST / shards)
 refill_per_shard   = GLOBAL_INGRESS_RPS / shards
 shard_index        = FNV1a32(ingress_key) % shards
-redis_key          = rl:global:ingress:<hash(client_ip)>:shard:<index>
+redis_key          = rl:global:ingress:shard:<index>   (shared by every client on the shard)
 ```
 
 - One client maps to one shard, so its requests contend on one key.
@@ -199,13 +199,15 @@ redis_key          = rl:global:ingress:<hash(client_ip)>:shard:<index>
 - The reported `limit` is the total burst, while `remaining` is the selected
   shard's remaining count. That is conservative: other shards may have tokens,
   but the API never over-advertises capacity.
-- Because `<hash(client_ip)>` is part of the Redis key, every client address has its
-  own shard buckets. The limiter therefore bounds each client at roughly
-  `GLOBAL_INGRESS_RPS / shards` (125 rps, burst 250 with the defaults); it does not cap
-  the total across clients at `GLOBAL_INGRESS_RPS`. `GLOBAL_INGRESS_SHARDS=1` gives each
-  client the full `GLOBAL_INGRESS_RPS` on `rl:global:ingress:<hash>:shard:0`; it is not
-  a single shared key. A true global budget needs the bucket key to be
-  `rl:global:ingress:shard:<index>`, with the client hash used only to pick the shard.
+- The client hash only picks the shard. All clients on a shard draw from the same
+  key, so the sum of the shards caps total traffic at `GLOBAL_INGRESS_RPS`, and one
+  client is capped at about `GLOBAL_INGRESS_RPS / shards` (125 rps, burst 250 with the
+  defaults). `GLOBAL_INGRESS_SHARDS=1` is a single shared key,
+  `rl:global:ingress:shard:0`.
+- Fixed on 2026-12-14: the key used to include the client hash
+  (`rl:global:ingress:<hash>:shard:<index>`), which gave every client address its own
+  budget and no total cap. A local check with 64 client addresses, burst 16 and four
+  shards allowed 64/64 requests before the fix and 16/64 after it.
 - `scheduler_ratelimit_shards{scope="global:ingress"}` exposes the configured
   count for dashboards and the `GlobalIngressShardsMissing` alert.
 
