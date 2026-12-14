@@ -1,0 +1,110 @@
+{
+  "classic": {
+    "bindings": [
+      [
+        "scheduler.tasks.dlq",
+        "scheduler.dlx",
+        "scheduler.tasks.dlq"
+      ]
+    ],
+    "exchanges": {
+      "scheduler.dlx": {
+        "durable": true,
+        "type": "direct"
+      }
+    },
+    "queues": {
+      "scheduler.delay": {
+        "arguments": {
+          "x-dead-letter-exchange": "",
+          "x-dead-letter-routing-key": "scheduler.due"
+        },
+        "durable": true
+      },
+      "scheduler.due": {
+        "arguments": {},
+        "durable": true
+      },
+      "scheduler.results": {
+        "arguments": {},
+        "durable": true
+      },
+      "scheduler.retry_delay": {
+        "arguments": {
+          "x-dead-letter-exchange": "",
+          "x-dead-letter-routing-key": "scheduler.tasks"
+        },
+        "durable": true
+      },
+      "scheduler.tasks": {
+        "arguments": {
+          "x-dead-letter-exchange": "scheduler.dlx",
+          "x-dead-letter-routing-key": "scheduler.tasks.dlq"
+        },
+        "durable": true
+      },
+      "scheduler.tasks.dlq": {
+        "arguments": {},
+        "durable": true
+      }
+    }
+  },
+  "names": {
+    "DELAY_QUEUE": "scheduler.delay",
+    "DLX_EXCHANGE": "scheduler.dlx",
+    "DUE_QUEUE": "scheduler.due",
+    "RESULT_QUEUE": "scheduler.results",
+    "RETRY_DELAY_QUEUE": "scheduler.retry_delay",
+    "TASK_DLQ": "scheduler.tasks.dlq",
+    "TASK_QUEUE": "scheduler.tasks"
+  },
+  "quorum": {
+    "bindings": [
+      [
+        "scheduler.tasks.dlq",
+        "scheduler.dlx",
+        "scheduler.tasks.dlq"
+      ]
+    ],
+    "exchanges": {
+      "scheduler.dlx": {
+        "durable": true,
+        "type": "direct"
+      }
+    },
+    "queues": {
+      "scheduler.due": {
+        "arguments": {
+          "x-delivery-limit": 10,
+          "x-message-ttl": 3600000,
+          "x-queue-type": "quorum"
+        },
+        "durable": true
+      },
+      "scheduler.results": {
+        "arguments": {
+          "x-delivery-limit": 20,
+          "x-message-ttl": 604800000,
+          "x-queue-type": "quorum"
+        },
+        "durable": true
+      },
+      "scheduler.tasks": {
+        "arguments": {
+          "x-dead-letter-exchange": "scheduler.dlx",
+          "x-dead-letter-routing-key": "scheduler.tasks.dlq",
+          "x-delivery-limit": 20,
+          "x-queue-type": "quorum"
+        },
+        "durable": true
+      },
+      "scheduler.tasks.dlq": {
+        "arguments": {
+          "x-message-ttl": 1209600000,
+          "x-queue-type": "quorum"
+        },
+        "durable": true
+      }
+    }
+  }
+}

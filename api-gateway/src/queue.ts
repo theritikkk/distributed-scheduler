@@ -11,8 +11,9 @@ const DLX_EXCHANGE = 'scheduler.dlx';
 const TASK_DLQ = 'scheduler.tasks.dlq';
 
 // Keep these in sync with coordinator/internal/queue/topology.py and
-// worker/rabbit_topology.py. Quorum queue arguments are immutable: changing
-// them requires draining and recreating the queues.
+// worker/rabbit_topology.py (tests/topology/expected-topology.json is the shared
+// definition all three are tested against). Quorum queue arguments are
+// immutable: changing them requires draining and recreating the queues.
 const QUORUM_TASK_DELIVERY_LIMIT = 20;
 const QUORUM_DUE_MESSAGE_TTL_MS = 3_600_000;
 const QUORUM_DUE_DELIVERY_LIMIT = 10;
@@ -102,8 +103,15 @@ function scheduleReconnect(): void {
   _reconnectTimer.unref();
 }
 
-async function declareTopology(ch: amqplib.Channel): Promise<void> {
-  const queueType = config.rabbitmqQueueType;
+/**
+ * Declare the scheduler exchange, queues and binding. The coordinator and worker
+ * declare the same topology; tests/topology/expected-topology.json is the
+ * shared definition all three are tested against.
+ */
+export async function declareTopology(
+  ch: Pick<amqplib.Channel, 'assertExchange' | 'assertQueue' | 'bindQueue'>,
+  queueType: 'classic' | 'quorum' = config.rabbitmqQueueType,
+): Promise<void> {
   const queueArgs = (
     extra: Record<string, unknown> = {},
     quorumExtra: Record<string, unknown> = {},
@@ -336,19 +344,4 @@ export async function publishScheduleWakeup(
     expiration: String(delayMs),
     headers,
   });
-}
-
-/** @deprecated Use publishScheduleWakeup(taskId, nextExecutionTime) */
-export async function publishTask(taskId: string): Promise<boolean> {
-  const publishChannel = await ensureChannel();
-  return sendWithConfirm(
-    publishChannel,
-    DUE_QUEUE,
-    Buffer.from(JSON.stringify({ taskId })),
-    {
-      persistent: true,
-      contentType: 'application/json',
-      headers: currentTraceHeaders(),
-    },
-  );
 }

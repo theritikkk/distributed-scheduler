@@ -101,6 +101,8 @@ jobs:
       - name: Import smoke test
         working-directory: coordinator
         run: python -c "from internal.queue import run_due_consumer, run_outbox_relay, run_reaper, run_result_consumer, run_reconciliation_poller; from internal.registry import Registry; from main import get_db_conn; print('ok')"
+      - name: Queue topology matches API, coordinator and worker
+        run: python -m pytest tests/topology -q
 
   worker:
     runs-on: ubuntu-latest

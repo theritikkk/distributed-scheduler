@@ -19,7 +19,8 @@ TASK_DLQ = "scheduler.tasks.dlq"
 QUEUE_TYPES = {"classic", "quorum"}
 
 # Keep these in sync with api-gateway/src/queue.ts and
-# coordinator/internal/queue/topology.py.
+# coordinator/internal/queue/topology.py; tests/topology/expected-topology.json
+# is the shared definition all three are tested against.
 QUORUM_TASK_DELIVERY_LIMIT = 20
 QUORUM_DUE_MESSAGE_TTL_MS = 3_600_000
 QUORUM_DUE_DELIVERY_LIMIT = 10
