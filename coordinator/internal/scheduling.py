@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from collections import deque
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -134,6 +136,73 @@ def next_future_cron_slot(
     return now + timedelta(minutes=1)
 
 
+MISFIRE_POLICIES = ("skip", "run_once", "catch_up")
+
+
+@dataclass(frozen=True)
+class SlotPlan:
+    """Next base slot for a recurring task after one run finishes."""
+
+    slot: datetime
+    missed: int  # slots after the finished run that are already in the past
+    skipped: int  # of those, how many will never run
+
+
+def plan_next_slot(
+    cron_expression: str,
+    scheduled_for: datetime,
+    now: datetime,
+    tz: str = "UTC",
+    policy: str = "skip",
+    catch_up_limit: int = 10,
+) -> SlotPlan:
+    """Choose the next slot when runs were missed (an outage, or a slow run).
+
+    - ``skip``: the next future slot; missed slots never run (the default).
+    - ``run_once``: the most recent missed slot runs now, then the schedule
+      resumes; older missed slots are skipped.
+    - ``catch_up``: missed slots run one after another, oldest first, but only
+      the most recent ``catch_up_limit`` of them; older ones are skipped.
+
+    The slot that was already due when an outage began still runs when the
+    system recovers; the policy decides what happens to the slots after it.
+    After a very long outage the scan starts a bounded look-back window before
+    ``now`` instead of at ``scheduled_for``, so ``skipped`` is then a lower bound.
+    """
+    scheduled_for = as_utc(scheduled_for) or scheduled_for
+    now = as_utc(now) or now
+    if policy not in MISFIRE_POLICIES:
+        policy = "skip"
+    keep = {"skip": 0, "run_once": 1}.get(policy, max(1, int(catch_up_limit)))
+
+    start = scheduled_for
+    period = cron_period_seconds(cron_expression, now, tz)
+    lookback = timedelta(seconds=3 * (keep + 1) * period) + timedelta(days=1)
+    if now - start > lookback:
+        start = now - lookback
+
+    recent: deque[datetime] = deque(maxlen=keep or 1)
+    missed = 0
+    candidate = next_cron(start, cron_expression, tz)
+    for _ in range(_MAX_MISSED_SLOT_ADVANCES):
+        if candidate > now:
+            break
+        missed += 1
+        recent.append(candidate)
+        candidate = next_cron(candidate, cron_expression, tz)
+    else:
+        logger.error(
+            "cron %r did not advance past now after %s attempts; using now+1m",
+            cron_expression,
+            _MAX_MISSED_SLOT_ADVANCES,
+        )
+        return SlotPlan(now + timedelta(minutes=1), missed, missed)
+
+    if keep and missed:
+        return SlotPlan(recent[0], missed, missed - len(recent))
+    return SlotPlan(candidate, missed, missed)
+
+
 def next_run_for_task(
     task_id: str,
     cron_expression: str,
@@ -144,9 +213,43 @@ def next_run_for_task(
     *,
     jitter_enabled: bool,
     tz: str = "UTC",
+    misfire_policy: str = "skip",
+    catch_up_limit: int = 10,
 ) -> tuple[datetime, datetime]:
     """Return ``(next_base_slot, next_dispatch_at)`` for a recurring task."""
-    base_next = next_future_cron_slot(cron_expression, scheduled_for, now, tz)
+    plan, dispatch_at = schedule_after_run(
+        task_id,
+        cron_expression,
+        scheduled_for,
+        now,
+        jitter_seconds,
+        jitter_policy,
+        jitter_enabled=jitter_enabled,
+        tz=tz,
+        misfire_policy=misfire_policy,
+        catch_up_limit=catch_up_limit,
+    )
+    return plan.slot, dispatch_at
+
+
+def schedule_after_run(
+    task_id: str,
+    cron_expression: str,
+    scheduled_for: datetime,
+    now: datetime,
+    jitter_seconds: int,
+    jitter_policy: str,
+    *,
+    jitter_enabled: bool,
+    tz: str = "UTC",
+    misfire_policy: str = "skip",
+    catch_up_limit: int = 10,
+) -> tuple[SlotPlan, datetime]:
+    """Plan the next slot and its dispatch time (base slot plus stable jitter)."""
+    plan = plan_next_slot(
+        cron_expression, scheduled_for, now, tz, misfire_policy, catch_up_limit
+    )
+    base_next = plan.slot
     effective_jitter = (
         0
         if jitter_policy == "none" or not jitter_enabled
@@ -159,4 +262,4 @@ def next_run_for_task(
         cron_period_seconds(cron_expression, base_next, tz),
         enabled=jitter_enabled,
     )
-    return base_next, dispatch_at
+    return plan, dispatch_at

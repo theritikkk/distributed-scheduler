@@ -37,6 +37,7 @@ tasksRouter.use( authenticate );
 
 const scheduleTypes = [ 'one-time', 'recurring' ];
 const jitterPolicies = [ 'none', 'stable' ];
+const misfirePolicies = [ 'skip', 'run_once', 'catch_up' ];
 
 const TASK_COLUMNS = [
   'id',
@@ -50,6 +51,8 @@ const TASK_COLUMNS = [
   'jitter_seconds',
   'jitter_policy',
   'timezone',
+  'misfire_policy',
+  'misfire_catch_up_limit',
   'status',
   'created_at',
   'updated_at',
@@ -230,6 +233,17 @@ tasksRouter.post(
 
     body('timezone').optional().isString().withMessage( 'timezone must be a string' ),
 
+    body('misfire_policy')
+      .optional()
+      .isIn( misfirePolicies )
+      .withMessage( 'misfire_policy must be skip, run_once or catch_up' ),
+
+    body('misfire_catch_up_limit')
+      .optional()
+      .isInt( { min: 1, max: 100 } )
+      .withMessage( 'misfire_catch_up_limit must be an integer between 1 and 100' )
+      .toInt(),
+
   ],
   runValidation,
   taskCreationRateLimit,
@@ -302,9 +316,10 @@ tasksRouter.post(
 
       const insertSql = `INSERT INTO tasks (
            id, user_id, task_name, command_payload, schedule_type, cron_expression,
-           next_execution_time, dispatch_at, jitter_seconds, jitter_policy, timezone, status
+           next_execution_time, dispatch_at, jitter_seconds, jitter_policy, timezone,
+           misfire_policy, misfire_catch_up_limit, status
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'scheduled')
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'scheduled')
          RETURNING ${TASK_COLUMNS}`;
       const insertValues = [
         taskId,
@@ -318,6 +333,8 @@ tasksRouter.post(
         schedule.jitterSeconds,
         schedule.jitterPolicy,
         timeZone,
+        req.body.misfire_policy ?? 'skip',
+        req.body.misfire_catch_up_limit ?? 10,
       ];
 
       let task: Record<string, unknown>;
@@ -610,6 +627,15 @@ tasksRouter.put(
       .toInt(),
     body('jitter_policy').optional().isIn(jitterPolicies),
     body('timezone').optional().isString().withMessage( 'timezone must be a string' ),
+    body('misfire_policy')
+      .optional()
+      .isIn( misfirePolicies )
+      .withMessage( 'misfire_policy must be skip, run_once or catch_up' ),
+    body('misfire_catch_up_limit')
+      .optional()
+      .isInt( { min: 1, max: 100 } )
+      .withMessage( 'misfire_catch_up_limit must be an integer between 1 and 100' )
+      .toInt(),
     body('status').optional().isIn( ['pending', 'scheduled', 'cancelled'] ),
   ],
   
@@ -741,7 +767,13 @@ tasksRouter.put(
         }
       }
 
-      const allowed = ['task_name', 'command_payload', 'status'];
+      const allowed = [
+        'task_name',
+        'command_payload',
+        'status',
+        'misfire_policy',
+        'misfire_catch_up_limit',
+      ];
       const updates: string[] = [];
       const values: unknown[] = [];
       let i = 1;

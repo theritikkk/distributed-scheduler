@@ -622,6 +622,52 @@ describeWithDatabase('task API with PostgreSQL', () => {
     }
   });
 
+  it('stores and updates the missed-run policy', async () => {
+    const created = await request(app)
+      .post('/api/v1/tasks')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        task_name: 'catch up',
+        command_payload: { command: 'echo misfire' },
+        schedule_type: 'recurring',
+        cron_expression: '*/5 * * * *',
+        misfire_policy: 'catch_up',
+        misfire_catch_up_limit: 5,
+      });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ misfire_policy: 'catch_up', misfire_catch_up_limit: 5 });
+
+    const defaults = await request(app)
+      .post('/api/v1/tasks')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        task_name: 'default misfire',
+        command_payload: { command: 'echo misfire' },
+        schedule_type: 'recurring',
+        cron_expression: '*/5 * * * *',
+      });
+    expect(defaults.body).toMatchObject({ misfire_policy: 'skip', misfire_catch_up_limit: 10 });
+
+    const updated = await request(app)
+      .put(`/api/v1/tasks/${created.body.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ misfire_policy: 'run_once' });
+    expect(updated.status).toBe(200);
+    expect(updated.body.misfire_policy).toBe('run_once');
+
+    for (const invalid of [
+      { misfire_policy: 'later' },
+      { misfire_catch_up_limit: 0 },
+      { misfire_catch_up_limit: 101 },
+    ]) {
+      const bad = await request(app)
+        .put(`/api/v1/tasks/${created.body.id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send(invalid);
+      expect(bad.status).toBe(400);
+    }
+  });
+
   it('lists tasks for the authenticated user', async () => {
     const response = await request(app)
       .get('/api/v1/tasks')

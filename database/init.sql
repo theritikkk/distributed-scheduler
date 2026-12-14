@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     jitter_seconds INTEGER NOT NULL DEFAULT 0,
     jitter_policy VARCHAR(10) NOT NULL DEFAULT 'stable',
     timezone TEXT NOT NULL DEFAULT 'UTC',
+    misfire_policy TEXT NOT NULL DEFAULT 'skip',
+    misfire_catch_up_limit INTEGER NOT NULL DEFAULT 10,
     status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'scheduled', 'running', 'completed', 'failed', 'cancelled')),
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
@@ -38,7 +40,9 @@ CREATE TABLE IF NOT EXISTS tasks (
     CONSTRAINT tasks_dispatch_at_not_before_next CHECK (dispatch_at >= next_execution_time),
     CONSTRAINT tasks_timezone_format CHECK (
         timezone ~ '^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$' AND length(timezone) <= 64
-    )
+    ),
+    CONSTRAINT tasks_misfire_policy_valid CHECK (misfire_policy IN ('skip', 'run_once', 'catch_up')),
+    CONSTRAINT tasks_misfire_catch_up_limit_range CHECK (misfire_catch_up_limit BETWEEN 1 AND 100)
 );
 
 CREATE INDEX idx_tasks_user_id ON tasks(user_id);

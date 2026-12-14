@@ -15,7 +15,7 @@ from internal.outbox import enqueue_event
 from internal.scheduling import (
     as_utc,
     cron_period_seconds,
-    next_run_for_task,
+    schedule_after_run,
 )
 from internal.tracing import extract_context, start_span
 from metrics import (
@@ -27,6 +27,7 @@ from metrics import (
     RESULTS_APPLIED,
     RESULTS_REJECTED_STALE_LEASE,
     RESULTS_SKIPPED_IDEMPOTENT,
+    RECURRING_SLOTS_SKIPPED,
     TASK_NEXT_RUN_DRIFT_SECONDS,
 )
 from .topology import RESULT_QUEUE, declare_scheduler_topology
@@ -136,7 +137,8 @@ def apply_result(
         cur.execute(
             """
             SELECT schedule_type, cron_expression, jitter_seconds,
-                   jitter_policy, status, timezone
+                   jitter_policy, status, timezone,
+                   misfire_policy, misfire_catch_up_limit
             FROM tasks
             WHERE id = %s
             FOR UPDATE
@@ -154,6 +156,8 @@ def apply_result(
             jitter_policy,
             task_status,
             task_timezone,
+            misfire_policy,
+            catch_up_limit,
         ) = task_row
         task_cancelled = task_status == "cancelled"
 
@@ -188,7 +192,7 @@ def apply_result(
                 scheduled_for = datetime.now(timezone.utc)
 
             now = datetime.now(timezone.utc)
-            next_run, next_dispatch_at = next_run_for_task(
+            plan, next_dispatch_at = schedule_after_run(
                 task_id,
                 cron_expr,
                 scheduled_for,
@@ -197,7 +201,14 @@ def apply_result(
                 str(jitter_policy or "stable"),
                 jitter_enabled=jitter_enabled,
                 tz=str(task_timezone or "UTC"),
+                misfire_policy=str(misfire_policy or "skip"),
+                catch_up_limit=int(catch_up_limit or 10),
             )
+            next_run = plan.slot
+            if plan.skipped:
+                RECURRING_SLOTS_SKIPPED.labels(
+                    policy=str(misfire_policy or "skip")
+                ).inc(plan.skipped)
 
             cur.execute(
                 """
