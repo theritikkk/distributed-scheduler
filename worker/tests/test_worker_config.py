@@ -142,6 +142,9 @@ def test_command_sandbox_defaults() -> None:
     assert config.command_memory_mb == 0
     assert config.command_max_processes == 0
     assert config.command_max_file_mb == 64
+    assert config.http_tasks_enabled is False
+    assert config.http_allowed_hosts == ()
+    assert config.http_allow_private is False
 
 
 def test_parses_command_sandbox_settings() -> None:
@@ -166,3 +169,34 @@ def test_parses_command_sandbox_settings() -> None:
 def test_rejects_invalid_or_reserved_passthrough(value: str) -> None:
     with pytest.raises(ConfigError, match="COMMAND_ENV_PASSTHROUGH"):
         load_config(_dev_env(COMMAND_ENV_PASSTHROUGH=value))
+
+
+def test_parses_http_task_settings() -> None:
+    config = load_config(
+        _dev_env(
+            HTTP_TASKS_ENABLED="true",
+            HTTP_TASK_ALLOWED_HOSTS="API.example.com, *.hooks.example.com",
+            HTTP_TASK_ALLOW_PRIVATE="true",
+            HTTP_TASK_SIGNING_SECRET="s" * 32,
+        )
+    )
+
+    assert config.http_tasks_enabled is True
+    assert config.http_allowed_hosts == ("api.example.com", "*.hooks.example.com")
+    assert config.http_allow_private is True
+    assert config.http_signing_secret == "s" * 32
+    assert "s" * 32 not in repr(config)
+
+
+@pytest.mark.parametrize("value", ["https://x.com", "a b", "x.*.com", "user@x.com"])
+def test_rejects_invalid_allowed_hosts(value: str) -> None:
+    with pytest.raises(ConfigError, match="HTTP_TASK_ALLOWED_HOSTS"):
+        load_config(_dev_env(HTTP_TASK_ALLOWED_HOSTS=value))
+
+
+def test_production_http_tasks_need_a_signing_secret() -> None:
+    env = _dev_env(APP_ENV="production", HTTP_TASKS_ENABLED="true")
+    with pytest.raises(ConfigError, match="HTTP_TASK_SIGNING_SECRET"):
+        load_config(env)
+    config = load_config({**env, "HTTP_TASK_SIGNING_SECRET": "k" * 32})
+    assert config.http_tasks_enabled is True

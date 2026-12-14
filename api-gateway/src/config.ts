@@ -68,6 +68,8 @@ export interface AppConfig {
   logRequests: boolean;
   serviceVersion: string;
   commandAllowlist: string[];
+  httpTasksEnabled: boolean;
+  httpTaskAllowedHosts: string[];
 }
 
 const DEV_DEFAULTS = {
@@ -230,6 +232,33 @@ export function parseCommandAllowlist(env: NodeJS.ProcessEnv): string[] {
     }
   }
   return entries;
+}
+
+/**
+ * Comma-separated host names HTTP tasks may call. Empty means any public host.
+ * `*.example.com` matches subdomains of example.com but not example.com itself.
+ * The worker enforces the same list (worker/config.py `_hosts`).
+ */
+export function parseHttpTaskAllowedHosts(env: NodeJS.ProcessEnv): string[] {
+  const raw = readString(env, 'HTTP_TASK_ALLOWED_HOSTS');
+  if (!raw) {
+    return [];
+  }
+  const hosts: string[] = [];
+  for (const item of raw.split(',')) {
+    const value = item.trim().toLowerCase().replace(/\.$/, '');
+    if (!value) {
+      continue;
+    }
+    const bare = value.startsWith('*.') ? value.slice(2) : value;
+    if (!bare || /[\s/:@*]/.test(bare)) {
+      throw new ConfigError(`HTTP_TASK_ALLOWED_HOSTS entries must be host names: ${value}`);
+    }
+    if (!hosts.includes(value)) {
+      hosts.push(value);
+    }
+  }
+  return hosts;
 }
 
 export function parseRedisClusterNodes(
@@ -550,6 +579,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     logRequests: readBool(env, 'LOG_REQUESTS', nodeEnv !== 'test'),
     serviceVersion: readString(env, 'APP_VERSION') ?? 'dev',
     commandAllowlist: parseCommandAllowlist(env),
+    httpTasksEnabled: readBool(env, 'HTTP_TASKS_ENABLED', false),
+    httpTaskAllowedHosts: parseHttpTaskAllowedHosts(env),
   };
 }
 

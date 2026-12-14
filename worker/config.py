@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Mapping
 
 
@@ -43,6 +43,10 @@ class WorkerConfig:
     command_memory_mb: int = 0
     command_max_processes: int = 0
     command_max_file_mb: int = 0
+    http_tasks_enabled: bool = False
+    http_allowed_hosts: tuple[str, ...] = ()
+    http_allow_private: bool = False
+    http_signing_secret: str = field(default="", repr=False)
 
     @property
     def is_production(self) -> bool:
@@ -85,6 +89,21 @@ def _env_names(env: Mapping[str, str], key: str) -> tuple[str, ...]:
         return parse_env_names(_read(env, key))
     except ValueError as exc:
         raise ConfigError(f"{key}: {exc}") from exc
+
+
+def _hosts(env: Mapping[str, str], key: str) -> tuple[str, ...]:
+    """Comma-separated host names; ``*.example.com`` matches subdomains only."""
+    raw = _read(env, key)
+    if not raw:
+        return ()
+    hosts = tuple(
+        dict.fromkeys(item.strip().lower().rstrip(".") for item in raw.split(",") if item.strip())
+    )
+    for host in hosts:
+        bare = host[2:] if host.startswith("*.") else host
+        if not bare or any(ch.isspace() or ch in "/:@" for ch in bare) or "*" in bare:
+            raise ConfigError(f"{key} entries must be host names: {host!r}")
+    return hosts
 
 
 def _required_or_dev(
@@ -205,6 +224,19 @@ def load_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
             "LEASE_HEARTBEAT_SEC must be less than EXECUTION_LEASE_SEC"
         )
 
+    http_tasks_enabled = _bool(values, "HTTP_TASKS_ENABLED", False)
+    http_signing_secret = _read(values, "HTTP_TASK_SIGNING_SECRET") or ""
+    if http_tasks_enabled and len(http_signing_secret) < 32:
+        if is_production:
+            raise ConfigError(
+                "HTTP_TASK_SIGNING_SECRET (at least 32 characters) is required "
+                "when HTTP_TASKS_ENABLED=true and APP_ENV=production"
+            )
+        warnings_list.append(
+            "HTTP_TASK_SIGNING_SECRET is shorter than 32 characters; HTTP tasks "
+            "are sent unsigned when it is empty"
+        )
+
     for warning in warnings_list:
         warnings.warn(f"[config] {warning}", stacklevel=2)
 
@@ -253,4 +285,8 @@ def load_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
         command_memory_mb=_int(values, "COMMAND_MEMORY_MB", 0, 0, 1_048_576),
         command_max_processes=_int(values, "COMMAND_MAX_PROCESSES", 0, 0, 1_000_000),
         command_max_file_mb=_int(values, "COMMAND_MAX_FILE_MB", 64, 0, 1_048_576),
+        http_tasks_enabled=http_tasks_enabled,
+        http_allowed_hosts=_hosts(values, "HTTP_TASK_ALLOWED_HOSTS"),
+        http_allow_private=_bool(values, "HTTP_TASK_ALLOW_PRIVATE", False),
+        http_signing_secret=http_signing_secret,
     )

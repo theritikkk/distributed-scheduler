@@ -20,7 +20,8 @@ import pika  # type: ignore[import-untyped]
 from prometheus_client import start_http_server
 
 from config import load_config
-from errors import CommandRejected
+from errors import CommandRejected, HttpRejected
+from http_task import run_http_task
 from sandbox import CommandLimits, TaskContext, command_env, describe_exit, wrap_argv
 from db_pool import WorkerDbPool
 from outbox import OutboxEvent, enqueue_event, enqueue_events
@@ -465,16 +466,18 @@ def is_command_allowed(
 
 
 def parse_payload(payload_str: str) -> dict:
-    """Decode ``command_payload``; it must hold exactly one of command or argv."""
+    """Decode ``command_payload``; it must hold exactly one of command, argv, http."""
     try:
         payload = json.loads(payload_str)
     except (json.JSONDecodeError, TypeError) as exc:
         raise CommandRejected("command_payload is not valid JSON") from exc
     if not isinstance(payload, dict):
         raise CommandRejected("command_payload must be a JSON object")
-    forms = [key for key in ("command", "argv") if key in payload]
+    forms = [key for key in ("command", "argv", "http") if key in payload]
     if len(forms) > 1:
-        raise CommandRejected("command_payload must contain only one of command or argv")
+        raise CommandRejected(
+            "command_payload must contain only one of command, argv or http"
+        )
     return payload
 
 
@@ -533,11 +536,26 @@ def execute_task(
     """Run one attempt of a task and return ``(output, error)``.
 
     Commands run without a shell, with a minimal environment (never the
-    worker's own) and the configured resource limits.
+    worker's own) and the configured resource limits. HTTP tasks send one
+    request; see http_task.py.
     """
     context = context or TaskContext()
     try:
-        parts = _payload_argv(parse_payload(payload_str))
+        payload = parse_payload(payload_str)
+        if "http" in payload:
+            if not CONFIG.http_tasks_enabled:
+                raise HttpRejected("HTTP tasks are disabled (HTTP_TASKS_ENABLED=false)")
+            output, err = run_http_task(
+                payload["http"],
+                context=context,
+                timeout_sec=timeout_sec,
+                allowed_hosts=CONFIG.http_allowed_hosts,
+                allow_private=CONFIG.http_allow_private,
+                signing_secret=CONFIG.http_signing_secret,
+                max_output_bytes=CONFIG.max_output_bytes,
+            )
+            return _truncate_output(output), err
+        parts = _payload_argv(payload)
     except CommandRejected as exc:
         return "", exc
     try:

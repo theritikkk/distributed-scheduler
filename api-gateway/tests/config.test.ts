@@ -250,4 +250,24 @@ describe('loadConfig', () => {
       loadConfig({ ...baseDevEnv, COMMAND_ALLOWLIST: 'echo,bad entry' }),
     ).toThrow(/COMMAND_ALLOWLIST/);
   });
+
+  it('keeps HTTP tasks off by default and parses the host allowlist', () => {
+    expect(loadConfig(baseDevEnv).httpTasksEnabled).toBe(false);
+    const config = loadConfig({
+      ...baseDevEnv,
+      HTTP_TASKS_ENABLED: 'true',
+      HTTP_TASK_ALLOWED_HOSTS: ' API.example.com., *.hooks.example.com,api.example.com ',
+    });
+    expect(config.httpTasksEnabled).toBe(true);
+    expect(config.httpTaskAllowedHosts).toEqual(['api.example.com', '*.hooks.example.com']);
+  });
+
+  it.each(['https://x.com', 'a b', 'x.*.com', 'user@x.com'])(
+    'rejects HTTP_TASK_ALLOWED_HOSTS entry %s',
+    (value) => {
+      expect(() => loadConfig({ ...baseDevEnv, HTTP_TASK_ALLOWED_HOSTS: value })).toThrow(
+        /HTTP_TASK_ALLOWED_HOSTS/,
+      );
+    },
+  );
 });

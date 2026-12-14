@@ -213,6 +213,30 @@ def test_rejected_command_fails_without_retry(monkeypatch) -> None:
     assert channel.acked == [1]
 
 
+def test_rejected_http_task_is_dead_lettered_as_http_rejected(monkeypatch) -> None:
+    from errors import HttpRejected
+
+    _patch_claim(monkeypatch, attempt=1)
+    monkeypatch.setattr(worker_main, "OUTBOX_ENABLED", False)
+    monkeypatch.setattr(
+        worker_main,
+        "execute_task",
+        lambda _payload, **_kwargs: ("HTTP 404 Not Found\n", HttpRejected("HTTP 404")),
+    )
+
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("a rejected HTTP task must not schedule a retry")
+
+    monkeypatch.setattr(worker_main, "schedule_execution_retry", fail_if_called)
+    channel = FakeChannel()
+
+    handle_task(channel, FakeMethod(), None, _message(retry_count=0, max_retries=3))
+
+    dlq, result = channel.published
+    assert json.loads(dlq["body"])["reason"] == "http_rejected"
+    assert json.loads(result["body"])["status"] == "failed"
+
+
 def test_completed_execution_is_skipped_without_running_or_publishing(
     monkeypatch,
 ) -> None:
