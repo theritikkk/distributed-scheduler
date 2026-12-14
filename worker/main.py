@@ -33,6 +33,7 @@ from metrics import (
     TASKS_DLQ,
     TASKS_FAILED,
     TASKS_IDEMPOTENT_SKIP,
+    TASKS_REJECTED,
     TASKS_RETRIED,
     TASKS_STARTED,
 )
@@ -448,17 +449,69 @@ def _truncate_output(value: str, limit: int = CONFIG.max_output_bytes) -> str:
     return truncated + "\n[output truncated by scheduler]"
 
 
-def execute_task(payload_str: str, timeout_sec=CONFIG.command_timeout_sec):
+class CommandRejected(Exception):
+    """The payload can never run as given, so the worker does not retry it."""
+
+
+def is_command_allowed(
+    executable: str, allowlist: tuple[str, ...] | None = None
+) -> bool:
+    """Return True when ``executable`` may run under the configured allowlist.
+
+    An empty allowlist allows everything (the backward-compatible default).
+    Otherwise the first argument must equal an entry exactly, so ``echo``
+    does not also allow ``/tmp/evil/echo``.
+    """
+    entries = CONFIG.command_allowlist if allowlist is None else allowlist
+    return not entries or executable in entries
+
+
+def command_argv(
+    payload_str: str, allowlist: tuple[str, ...] | None = None
+) -> list[str]:
+    """Turn ``command_payload`` into an argument list for ``subprocess.run``.
+
+    ``{"argv": ["prog", "an arg with spaces"]}`` is used as given.
+    ``{"command": "prog a b"}`` is split on whitespace (no quoting, no shell).
+    Raises ``CommandRejected`` for payloads that cannot succeed on a retry.
+    """
     try:
         payload = json.loads(payload_str)
-    except json.JSONDecodeError:
-        return "", None
-    cmd = payload.get("command")
-    if not cmd or not isinstance(cmd, str):
-        return "", None
-    parts = cmd.strip().split()
-    if not parts:
-        return "", None
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise CommandRejected("command_payload is not valid JSON") from exc
+    if not isinstance(payload, dict):
+        raise CommandRejected("command_payload must be a JSON object")
+
+    argv = payload.get("argv")
+    if argv is not None:
+        if (
+            not isinstance(argv, list)
+            or not argv
+            or not all(isinstance(part, str) for part in argv)
+            or not argv[0].strip()
+        ):
+            raise CommandRejected("argv must be a non-empty array of strings")
+        parts = list(argv)
+    else:
+        command = payload.get("command")
+        if not isinstance(command, str) or not command.strip():
+            raise CommandRejected(
+                "command_payload needs a non-empty command or argv"
+            )
+        parts = command.strip().split()
+
+    if not is_command_allowed(parts[0], allowlist):
+        raise CommandRejected(
+            f"executable {parts[0]!r} is not in COMMAND_ALLOWLIST"
+        )
+    return parts
+
+
+def execute_task(payload_str: str, timeout_sec=CONFIG.command_timeout_sec):
+    try:
+        parts = command_argv(payload_str)
+    except CommandRejected as exc:
+        return "", exc
     try:
         out = subprocess.run(
             parts,
@@ -550,9 +603,10 @@ def _dlq_message(
     lease_id: str,
     attempt: int,
     worker_id: str | None = None,
+    reason: str = "max_retries_exceeded",
 ) -> dict[str, Any]:
     return {
-        "reason": "max_retries_exceeded",
+        "reason": reason,
         "taskId": task_id,
         "executionId": execution_id,
         "workerId": worker_id or WORKER_ID,
@@ -594,6 +648,7 @@ def _publish_poison_dlq(
     lease_id: str,
     attempt: int,
     worker_id: str | None = None,
+    reason: str = "max_retries_exceeded",
 ):
     channel.basic_publish(
         exchange=DLX_EXCHANGE,
@@ -609,6 +664,7 @@ def _publish_poison_dlq(
                 lease_id=lease_id,
                 attempt=attempt,
                 worker_id=worker_id,
+                reason=reason,
             )
         ),
         properties=pika.BasicProperties(
@@ -783,7 +839,17 @@ def _handle_task_body(channel, method, body, worker_id: str | None = None):
         err_msg = str(err)
         TASKS_FAILED.labels(worker_id=wid).inc()
 
-        if attempt <= max_retries:
+        retryable = not isinstance(err, CommandRejected)
+        if not retryable:
+            TASKS_REJECTED.labels(worker_id=wid).inc()
+            logger.error(
+                "task %s execution %s rejected without retry: %s",
+                task_id,
+                execution_id,
+                err_msg,
+            )
+
+        if retryable and attempt <= max_retries:
             backoff_ms = retry_backoff_ms(attempt - 1)
             RETRY_BACKOFF.labels(worker_id=wid).observe(backoff_ms / 1000.0)
 
@@ -834,6 +900,7 @@ def _handle_task_body(channel, method, body, worker_id: str | None = None):
             TASKS_ACKED.labels(worker_id=wid).inc()
             return
 
+        dlq_reason = "max_retries_exceeded" if retryable else "command_rejected"
         result = _result_message(
             task_id,
             execution_id,
@@ -855,6 +922,7 @@ def _handle_task_body(channel, method, body, worker_id: str | None = None):
                 lease_id=claim.lease_id,
                 attempt=attempt,
                 worker_id=wid,
+                reason=dlq_reason,
             )
             enqueue_outbox_events(
                 [
@@ -889,14 +957,16 @@ def _handle_task_body(channel, method, body, worker_id: str | None = None):
                 lease_id=claim.lease_id,
                 attempt=attempt,
                 worker_id=wid,
+                reason=dlq_reason,
             )
             _publish_result_message(channel, result)
         logger.error(
-            "task %s execution %s failed permanently after %.2fs and %s retries",
+            "task %s execution %s failed permanently after %.2fs and %s retries (%s)",
             task_id,
             execution_id,
             duration,
             max(0, attempt - 1),
+            dlq_reason,
         )
         channel.basic_ack(delivery_tag=method.delivery_tag)
         TASKS_ACKED.labels(worker_id=wid).inc()

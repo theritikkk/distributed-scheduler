@@ -37,6 +37,7 @@ class WorkerConfig:
     otel_service_name: str
     otel_exporter_endpoint: str
     otel_sampler_arg: float
+    command_allowlist: tuple[str, ...] = ()
 
     @property
     def is_production(self) -> bool:
@@ -53,6 +54,22 @@ def _app_env(env: Mapping[str, str]) -> str:
     if value not in {"development", "test", "production"}:
         raise ConfigError("APP_ENV must be development, test, or production")
     return value
+
+
+def _allowlist(env: Mapping[str, str], key: str) -> tuple[str, ...]:
+    """Comma-separated executables. Empty means every executable is allowed.
+
+    Entries match the first argument exactly: ``echo`` allows ``echo`` (found on
+    PATH) but not ``/tmp/x/echo``; list absolute paths to allow those.
+    """
+    raw = _read(env, key)
+    if not raw:
+        return ()
+    entries = tuple(dict.fromkeys(item.strip() for item in raw.split(",") if item.strip()))
+    for entry in entries:
+        if any(ch.isspace() for ch in entry):
+            raise ConfigError(f"{key} entries must not contain whitespace: {entry!r}")
+    return entries
 
 
 def _required_or_dev(
@@ -213,4 +230,5 @@ def load_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
             or "http://localhost:4318/v1/traces"
         ),
         otel_sampler_arg=_float(values, "OTEL_SAMPLER_ARG", 0.1, 0.0, 1.0),
+        command_allowlist=_allowlist(values, "COMMAND_ALLOWLIST"),
     )

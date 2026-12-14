@@ -24,8 +24,6 @@ export interface AppConfig {
   dbPoolMax: number;
   dbIdleTimeoutMs: number;
   dbConnectionTimeoutMs: number;
-  rateLimitWindowMs: number;
-  rateLimitMax: number;
   rateLimitEnabled: boolean;
   rateLimitMode: 'observe' | 'enforce';
   redisUrl?: string;
@@ -69,6 +67,7 @@ export interface AppConfig {
   rabbitmqQueueType: 'classic' | 'quorum';
   logRequests: boolean;
   serviceVersion: string;
+  commandAllowlist: string[];
 }
 
 const DEV_DEFAULTS = {
@@ -205,6 +204,34 @@ function parseNodeEnv(env: NodeJS.ProcessEnv): NodeEnvironment {
  * The list is only used to bootstrap cluster discovery; ioredis learns the
  * full slot map from CLUSTER SLOTS. Bracketed IPv6 literals are accepted.
  */
+/**
+ * Comma-separated executables a task may run. Empty means no restriction. Each
+ * entry must equal the command's first argument exactly, so `echo` does not
+ * also allow `/tmp/x/echo`. The worker enforces the same list.
+ */
+export function parseCommandAllowlist(env: NodeJS.ProcessEnv): string[] {
+  const raw = readString(env, 'COMMAND_ALLOWLIST');
+  if (!raw) {
+    return [];
+  }
+  const entries: string[] = [];
+  for (const item of raw.split(',')) {
+    const value = item.trim();
+    if (!value) {
+      continue;
+    }
+    if (/\s/.test(value)) {
+      throw new ConfigError(
+        `COMMAND_ALLOWLIST entries must not contain whitespace: ${value}`,
+      );
+    }
+    if (!entries.includes(value)) {
+      entries.push(value);
+    }
+  }
+  return entries;
+}
+
 export function parseRedisClusterNodes(
   env: NodeJS.ProcessEnv,
 ): RedisClusterNode[] | undefined {
@@ -372,14 +399,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       100,
       60_000,
     ),
-    rateLimitWindowMs: readInt(
-      env,
-      'RATE_LIMIT_WINDOW_MS',
-      15 * 60 * 1000,
-      1_000,
-      24 * 60 * 60 * 1000,
-    ),
-    rateLimitMax: readInt(env, 'RATE_LIMIT_MAX', 10_000, 1, 1_000_000),
     rateLimitEnabled: readBool(env, 'RATE_LIMIT_ENABLED', false),
     rateLimitMode: readChoice(env, 'RATE_LIMIT_MODE', 'observe', [
       'observe',
@@ -530,6 +549,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     rabbitmqQueueType,
     logRequests: readBool(env, 'LOG_REQUESTS', nodeEnv !== 'test'),
     serviceVersion: readString(env, 'APP_VERSION') ?? 'dev',
+    commandAllowlist: parseCommandAllowlist(env),
   };
 }
 

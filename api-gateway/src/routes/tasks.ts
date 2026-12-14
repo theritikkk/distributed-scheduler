@@ -18,6 +18,7 @@ import {
   setCachedTask,
 } from '../taskCache';
 import { AppError } from '../middleware/errorHandler';
+import { CommandPayloadError, validateCommandPayload } from '../commandPayload';
 import { authenticate, AuthRequest } from '../middleware/auth';
 import { publishScheduleWakeup } from '../queue';
 import { admissionMiddleware } from '../rate-limit/admission';
@@ -161,6 +162,18 @@ function scheduleBase(
   };
 }
 
+function ensureCommandPayload( payload: unknown ) {
+  try {
+    validateCommandPayload( payload );
+  }
+  catch( e ) {
+    if( e instanceof CommandPayloadError ) {
+      throw new AppError( 400, e.message );
+    }
+    throw e;
+  }
+}
+
 function ensureScheduleTypeConsistency(
   scheduleType: string,
   cronExpression: string | null | undefined,
@@ -206,6 +219,7 @@ tasksRouter.post(
       const { task_name, command_payload, schedule_type, cron_expression, next_execution_time } = req.body;
 
       ensureScheduleTypeConsistency( schedule_type, cron_expression );
+      ensureCommandPayload( command_payload );
 
       const { jitterSeconds, jitterPolicy } = resolveJitter(
         req.body.jitter_seconds,
@@ -606,6 +620,9 @@ tasksRouter.put(
             : existing.cron_expression;
 
       ensureScheduleTypeConsistency( scheduleType, cronExpression );
+      if( req.body.command_payload !== undefined ) {
+        ensureCommandPayload( req.body.command_payload );
+      }
 
       const { jitterSeconds, jitterPolicy } = resolveJitter(
         req.body.jitter_seconds !== undefined
@@ -813,18 +830,47 @@ tasksRouter.delete(
     try {
       
       const userId = req.user!.userId;
-      const result = await pool.query('DELETE FROM tasks WHERE id = $1 AND user_id = $2 RETURNING id', [req.params.id, userId]);
-      
-      if( result.rows.length === 0 ) {
-        
-        throw new AppError(
-          404, 
-          'Task not found'
-        );
+      const taskId = req.params.id;
+      let deleted = false;
 
+      // Delete the task and record the cancellation in one transaction so the
+      // relay cancels any pending timer immediately instead of letting it fire.
+      const client = await pool.connect();
+      try {
+        await client.query( 'BEGIN' );
+        const result = await client.query(
+          'DELETE FROM tasks WHERE id = $1 AND user_id = $2 RETURNING id',
+          [ taskId, userId ],
+        );
+        deleted = result.rows.length > 0;
+
+        if( deleted && config.outboxEnabled ) {
+          await enqueueOutbox( client, taskCancelledEvent( taskId ) );
+        }
+
+        await client.query( deleted ? 'COMMIT' : 'ROLLBACK' );
+      }
+      catch( e ) {
+        try {
+          await client.query( 'ROLLBACK' );
+        }
+        catch {
+          // The transaction may already have been committed or rolled back.
+        }
+        throw e;
+      }
+      finally {
+        client.release();
       }
 
-      await invalidateTaskCache( userId, req.params.id );
+      if( !deleted ) {
+        throw new AppError(
+          404,
+          'Task not found'
+        );
+      }
+
+      await invalidateTaskCache( userId, taskId );
       res.status(204).send();
 
     } catch( e ) {

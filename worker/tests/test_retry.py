@@ -2,6 +2,7 @@ import json
 from datetime import datetime, timezone
 
 from main import (
+    CommandRejected,
     DLX_EXCHANGE,
     RESULT_QUEUE,
     RETRY_DELAY_QUEUE,
@@ -180,6 +181,35 @@ def test_failed_task_at_max_retries_goes_to_dlq_and_result(monkeypatch) -> None:
     assert result_body["status"] == "failed"
     assert result_body["leaseId"] == "lease-1"
     assert result_body["attempt"] == 3
+    assert channel.acked == [1]
+
+
+def test_rejected_command_fails_without_retry(monkeypatch) -> None:
+    _patch_claim(monkeypatch, attempt=1)
+    monkeypatch.setattr(worker_main, "OUTBOX_ENABLED", False)
+    monkeypatch.setattr(
+        worker_main,
+        "execute_task",
+        lambda _payload: ("", CommandRejected("executable 'rm' is not in COMMAND_ALLOWLIST")),
+    )
+
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("a rejected command must not schedule a retry")
+
+    monkeypatch.setattr(worker_main, "schedule_execution_retry", fail_if_called)
+    channel = FakeChannel()
+
+    handle_task(channel, FakeMethod(), None, _message(retry_count=0, max_retries=3))
+
+    assert len(channel.published) == 2
+    dlq, result = channel.published
+    assert dlq["routing_key"] == TASK_DLQ
+    dlq_body = json.loads(dlq["body"])
+    assert dlq_body["reason"] == "command_rejected"
+    assert "COMMAND_ALLOWLIST" in dlq_body["errorMessage"]
+    result_body = json.loads(result["body"])
+    assert result_body["status"] == "failed"
+    assert result_body["attempt"] == 1
     assert channel.acked == [1]
 
 

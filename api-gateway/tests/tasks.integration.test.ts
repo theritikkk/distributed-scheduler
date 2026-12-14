@@ -406,6 +406,100 @@ describeWithDatabase('task API with PostgreSQL', () => {
     expect(events.rows[1].payload).toEqual({ taskId: created.body.id });
   });
 
+  it('deletes a task and queues a cancellation event in the same transaction', async () => {
+    const created = await request(app)
+      .post('/api/v1/tasks')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        task_name: 'delete event',
+        command_payload: { command: 'echo delete' },
+        schedule_type: 'one-time',
+        next_execution_time: new Date(Date.now() + 3_600_000).toISOString(),
+      });
+    expect(created.status).toBe(201);
+
+    const deleted = await request(app)
+      .delete(`/api/v1/tasks/${created.body.id}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(deleted.status).toBe(204);
+
+    const remaining = await pool.query('SELECT 1 FROM tasks WHERE id = $1', [
+      created.body.id,
+    ]);
+    expect(remaining.rowCount).toBe(0);
+
+    const events = await pool.query(
+      `SELECT event_type, payload FROM outbox
+       WHERE aggregate_id = $1 ORDER BY id`,
+      [created.body.id],
+    );
+    expect(events.rows.map((row) => row.event_type)).toEqual([
+      'task.scheduled',
+      'task.cancelled',
+    ]);
+    expect(events.rows[1].payload).toEqual({ taskId: created.body.id });
+
+    const again = await request(app)
+      .delete(`/api/v1/tasks/${created.body.id}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(again.status).toBe(404);
+
+    const afterMissing = await pool.query(
+      `SELECT count(*)::int AS n FROM outbox
+       WHERE aggregate_id = $1 AND event_type = 'task.cancelled'`,
+      [created.body.id],
+    );
+    expect(afterMissing.rows[0].n).toBe(1);
+  });
+
+  it('accepts an argv command payload and rejects malformed payloads', async () => {
+    const created = await request(app)
+      .post('/api/v1/tasks')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        task_name: 'argv task',
+        command_payload: { argv: ['printf', '%s', 'two words'] },
+        schedule_type: 'one-time',
+        next_execution_time: new Date(Date.now() + 3_600_000).toISOString(),
+      });
+    expect(created.status).toBe(201);
+    expect(created.body.command_payload).toEqual({
+      argv: ['printf', '%s', 'two words'],
+    });
+
+    for (const commandPayload of [
+      {},
+      { command: '' },
+      { argv: [] },
+      { argv: ['echo', 1] },
+      { command: 'echo', argv: ['echo'] },
+    ]) {
+      const rejected = await request(app)
+        .post('/api/v1/tasks')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          task_name: 'bad payload',
+          command_payload: commandPayload,
+          schedule_type: 'one-time',
+          next_execution_time: new Date(Date.now() + 3_600_000).toISOString(),
+        });
+      expect(rejected.status).toBe(400);
+    }
+
+    const badUpdate = await request(app)
+      .put(`/api/v1/tasks/${created.body.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ command_payload: { argv: 'printf' } });
+    expect(badUpdate.status).toBe(400);
+
+    const goodUpdate = await request(app)
+      .put(`/api/v1/tasks/${created.body.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ command_payload: { command: 'echo updated' } });
+    expect(goodUpdate.status).toBe(200);
+    expect(goodUpdate.body.command_payload).toEqual({ command: 'echo updated' });
+  });
+
   it('clears cron_expression when changing recurring to one-time', async () => {
     const created = await request(app)
       .post('/api/v1/tasks')

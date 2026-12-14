@@ -15,7 +15,7 @@ describe('loadConfig', () => {
     expect(config.nodeEnv).toBe('development');
     expect(config.port).toBe(4000);
     expect(config.isProduction).toBe(false);
-    expect(config.rateLimitMax).toBe(10_000);
+    expect(config.commandAllowlist).toEqual([]);
     expect(config.idempotencyEnforce).toBe(true);
     expect(config.outboxEnabled).toBe(true);
     expect(config.rabbitmqQueueType).toBe('classic');
@@ -235,5 +235,19 @@ describe('loadConfig', () => {
     expect(() =>
       loadConfig({ ...baseDevEnv, TENANT_DEFAULT_WEIGHT: '0' }),
     ).toThrow(/TENANT_DEFAULT_WEIGHT/);
+  });
+
+  it('parses COMMAND_ALLOWLIST as exact executables', () => {
+    const config = loadConfig({
+      ...baseDevEnv,
+      COMMAND_ALLOWLIST: ' echo, /usr/bin/printf ,echo,, ',
+    });
+    expect(config.commandAllowlist).toEqual(['echo', '/usr/bin/printf']);
+  });
+
+  it('rejects COMMAND_ALLOWLIST entries with whitespace', () => {
+    expect(() =>
+      loadConfig({ ...baseDevEnv, COMMAND_ALLOWLIST: 'echo,bad entry' }),
+    ).toThrow(/COMMAND_ALLOWLIST/);
   });
 });

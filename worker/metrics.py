@@ -21,6 +21,12 @@ TASKS_FAILED = Counter(
     ["worker_id"],
 )
 
+TASKS_REJECTED = Counter(
+    "scheduler_worker_tasks_rejected_total",
+    "Tasks failed without retry: invalid command_payload or not in COMMAND_ALLOWLIST",
+    ["worker_id"],
+)
+
 TASKS_RETRIED = Counter(
     "scheduler_worker_tasks_retried_total",
     "Tasks sent to scheduler.retry_delay",

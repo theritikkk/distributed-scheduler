@@ -120,3 +120,15 @@ def test_quorum_mode_requires_outbox() -> None:
                 OUTBOX_ENABLED="false",
             )
         )
+
+
+def test_parses_command_allowlist() -> None:
+    config = load_config(_dev_env(COMMAND_ALLOWLIST=" echo, /usr/bin/printf ,echo,, "))
+
+    assert config.command_allowlist == ("echo", "/usr/bin/printf")
+    assert load_config(_dev_env()).command_allowlist == ()
+
+
+def test_rejects_allowlist_entries_with_whitespace() -> None:
+    with pytest.raises(ConfigError, match="COMMAND_ALLOWLIST"):
+        load_config(_dev_env(COMMAND_ALLOWLIST="echo,bad entry"))
