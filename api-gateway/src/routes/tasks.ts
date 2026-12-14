@@ -41,7 +41,8 @@ import {
 export const tasksRouter = Router();
 tasksRouter.use( authenticate );
 
-const scheduleTypes = [ 'one-time', 'recurring' ];
+const scheduleTypes = [ 'one-time', 'recurring', 'dependent' ];
+const MAX_DEPENDENCIES = 20;
 const jitterPolicies = [ 'none', 'stable' ];
 const misfirePolicies = [ 'skip', 'run_once', 'catch_up' ];
 
@@ -59,9 +60,15 @@ const TASK_COLUMNS = [
   'timezone',
   'misfire_policy',
   'misfire_catch_up_limit',
+  'last_triggered_at',
   'status',
   'created_at',
   'updated_at',
+  // text[] so node-postgres returns a plain array of ids.
+  `ARRAY(
+     SELECT d.depends_on_task_id::text FROM task_dependencies d
+     WHERE d.task_id = tasks.id ORDER BY d.depends_on_task_id
+   ) AS depends_on`,
 ].join( ', ' );
 
 function runValidation( req: AuthRequest, res: Response, next: NextFunction ) {
@@ -144,6 +151,18 @@ function scheduleBase(
   let base: Date;
   let periodSeconds: number | undefined;
 
+  if( scheduleType === 'dependent' ) {
+    // No schedule of its own: the time is a placeholder until a trigger sets it.
+    const now = new Date();
+    return {
+      nextExecutionTime: now,
+      dispatchAt: now,
+      jitterSeconds: 0,
+      jitterPolicy,
+      periodSeconds: undefined,
+    };
+  }
+
   if( scheduleType === 'recurring' ) {
     if( !cronExpression ) {
       throw new AppError( 400, 'cron_expression required for recurring tasks' );
@@ -213,6 +232,58 @@ function ensureScheduleTypeConsistency(
   if( scheduleType === 'one-time' && cronExpression ) {
     throw new AppError( 400, 'cron_expression must be omitted for one-time tasks' );
   }
+
+  if( scheduleType === 'dependent' && cronExpression ) {
+    throw new AppError( 400, 'cron_expression must be omitted for dependent tasks' );
+  }
+}
+
+/**
+ * Replace a dependent task's dependencies. Every id must be another task of
+ * the same user, and the new edges must not close a cycle. A per-user advisory
+ * lock serializes edits, so two concurrent updates cannot each pass the cycle
+ * check and together create one.
+ */
+async function setDependencies(
+  client: PoolClient,
+  userId: string,
+  taskId: string,
+  dependsOn: string[],
+): Promise<void> {
+  const ids = [ ...new Set( dependsOn.map( ( id ) => id.toLowerCase() ) ) ];
+  if( ids.includes( taskId.toLowerCase() ) ) {
+    throw new AppError( 400, 'A task cannot depend on itself' );
+  }
+  await client.query( 'SELECT pg_advisory_xact_lock(hashtext($1))', [ `deps:${userId}` ] );
+
+  const owned = await client.query(
+    'SELECT id FROM tasks WHERE id = ANY($1::uuid[]) AND user_id = $2',
+    [ ids, userId ],
+  );
+  if( owned.rows.length !== ids.length ) {
+    throw new AppError( 400, 'depends_on contains a task that does not exist' );
+  }
+
+  const cycle = await client.query(
+    `WITH RECURSIVE upstream(id) AS (
+       SELECT depends_on_task_id FROM task_dependencies WHERE task_id = ANY($1::uuid[])
+       UNION
+       SELECT d.depends_on_task_id
+       FROM task_dependencies d JOIN upstream u ON d.task_id = u.id
+     )
+     SELECT 1 FROM upstream WHERE id = $2 LIMIT 1`,
+    [ ids, taskId ],
+  );
+  if( cycle.rows.length > 0 ) {
+    throw new AppError( 400, 'depends_on would create a dependency cycle' );
+  }
+
+  await client.query( 'DELETE FROM task_dependencies WHERE task_id = $1', [ taskId ] );
+  await client.query(
+    `INSERT INTO task_dependencies (task_id, depends_on_task_id)
+     SELECT $1, unnest($2::uuid[])`,
+    [ taskId, ids ],
+  );
 }
 
 // POST /api/v1/tasks - Create new task
@@ -250,6 +321,13 @@ tasksRouter.post(
       .withMessage( 'misfire_catch_up_limit must be an integer between 1 and 100' )
       .toInt(),
 
+    body('depends_on')
+      .optional()
+      .isArray( { min: 1, max: MAX_DEPENDENCIES } )
+      .withMessage( `depends_on must be an array of 1-${MAX_DEPENDENCIES} task ids` ),
+
+    body('depends_on.*').isUUID().withMessage( 'depends_on entries must be task ids' ),
+
   ],
   runValidation,
   taskCreationRateLimit,
@@ -262,8 +340,20 @@ tasksRouter.post(
       ensureScheduleTypeConsistency( schedule_type, cron_expression );
       ensureCommandPayload( command_payload );
 
+      const dependent = schedule_type === 'dependent';
+      const dependsOn: string[] | undefined = req.body.depends_on;
+      if( dependent && !dependsOn ) {
+        throw new AppError( 400, 'depends_on is required for dependent tasks' );
+      }
+      if( !dependent && dependsOn !== undefined ) {
+        throw new AppError( 400, 'depends_on is only allowed for dependent tasks' );
+      }
+      if( dependent && next_execution_time !== undefined ) {
+        throw new AppError( 400, 'next_execution_time must be omitted for dependent tasks' );
+      }
+
       const { jitterSeconds, jitterPolicy } = resolveJitter(
-        req.body.jitter_seconds,
+        dependent ? 0 : req.body.jitter_seconds,
         req.body.jitter_policy,
         schedule_type,
       );
@@ -325,8 +415,8 @@ tasksRouter.post(
            next_execution_time, dispatch_at, jitter_seconds, jitter_policy, timezone,
            misfire_policy, misfire_catch_up_limit, status
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'scheduled')
-         RETURNING ${TASK_COLUMNS}`;
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+         RETURNING id`;
       const insertValues = [
         taskId,
         userId,
@@ -341,6 +431,7 @@ tasksRouter.post(
         timeZone,
         req.body.misfire_policy ?? 'skip',
         req.body.misfire_catch_up_limit ?? 10,
+        dependent ? 'waiting' : 'scheduled',
       ];
 
       let task: Record<string, unknown>;
@@ -349,6 +440,23 @@ tasksRouter.post(
         schedule.dispatchAt,
         schedule.nextExecutionTime,
       );
+
+      // Insert the task, its dependencies and its schedule event in the
+      // caller's transaction. A dependent task waits for a trigger instead.
+      const insertTask = async( client: PoolClient ): Promise<Record<string, unknown>> => {
+        await client.query( insertSql, insertValues );
+        if( dependent ) {
+          await setDependencies( client, userId, taskId, dependsOn as string[] );
+        }
+        else if( config.outboxEnabled ) {
+          await enqueueOutbox( client, scheduleEvent );
+        }
+        const stored = await client.query(
+          `SELECT ${TASK_COLUMNS} FROM tasks WHERE id = $1`,
+          [ taskId ],
+        );
+        return stored.rows[ 0 ];
+      };
 
       if( useIdempotency ) {
         const client = await pool.connect();
@@ -421,12 +529,7 @@ tasksRouter.post(
             );
           }
 
-          const result = await client.query( insertSql, insertValues );
-          task = result.rows[ 0 ];
-
-          if( config.outboxEnabled ) {
-            await enqueueOutbox( client, scheduleEvent );
-          }
+          task = await insertTask( client );
 
           await client.query(
             `UPDATE idempotency_keys
@@ -463,11 +566,7 @@ tasksRouter.post(
         const client = await pool.connect();
         try {
           await client.query( 'BEGIN' );
-          const result = await client.query( insertSql, insertValues );
-          task = result.rows[ 0 ];
-          if( config.outboxEnabled ) {
-            await enqueueOutbox( client, scheduleEvent );
-          }
+          task = await insertTask( client );
           await client.query( 'COMMIT' );
         }
         catch( e ) {
@@ -493,7 +592,7 @@ tasksRouter.post(
       }
       await setCachedTask( userId, task );
 
-      if( !config.outboxEnabled ) {
+      if( !config.outboxEnabled && !dependent ) {
         await publishScheduleWakeup(
           String( task.id ),
           task.dispatch_at as string | Date,
@@ -643,6 +742,11 @@ tasksRouter.put(
       .withMessage( 'misfire_catch_up_limit must be an integer between 1 and 100' )
       .toInt(),
     body('status').optional().isIn( ['pending', 'scheduled', 'cancelled'] ),
+    body('depends_on')
+      .optional()
+      .isArray( { min: 1, max: MAX_DEPENDENCIES } )
+      .withMessage( `depends_on must be an array of 1-${MAX_DEPENDENCIES} task ids` ),
+    body('depends_on.*').isUUID().withMessage( 'depends_on entries must be task ids' ),
   ],
   
   runValidation,
@@ -673,6 +777,24 @@ tasksRouter.put(
         );
       }
       const scheduleType = req.body.schedule_type ?? existing.schedule_type;
+      const dependent = existing.schedule_type === 'dependent';
+      if( ( scheduleType === 'dependent' ) !== dependent ) {
+        throw new AppError( 400, 'schedule_type cannot be changed to or from dependent' );
+      }
+      if( req.body.depends_on !== undefined && !dependent ) {
+        throw new AppError( 400, 'depends_on is only allowed for dependent tasks' );
+      }
+      if( dependent ) {
+        if( req.body.next_execution_time !== undefined ) {
+          throw new AppError( 400, 'next_execution_time must be omitted for dependent tasks' );
+        }
+        if( req.body.status !== undefined && req.body.status !== 'cancelled' ) {
+          throw new AppError(
+            400,
+            'A dependent task only accepts status cancelled; use POST /run to run it now',
+          );
+        }
+      }
 
       // Changing recurring -> one-time should clear the cron expression
       // automatically; clients should not have to send cron_expression: null.
@@ -712,7 +834,7 @@ tasksRouter.put(
         'jitter_policy',
         'timezone',
       ];
-      const scheduleChanged = scheduleKeys.some(
+      const scheduleChanged = !dependent && scheduleKeys.some(
         (key) => req.body[key] !== undefined
       );
 
@@ -821,7 +943,7 @@ tasksRouter.put(
         i += 7;
       }
 
-      if( updates.length === 0 ) {
+      if( updates.length === 0 && req.body.depends_on === undefined ) {
         throw new AppError( 400, 'No valid fields to update' );
       }
 
@@ -831,8 +953,11 @@ tasksRouter.put(
       let updatedTask: Record<string, unknown>;
       try {
         await client.query( 'BEGIN' );
+        if( req.body.depends_on !== undefined ) {
+          await setDependencies( client, userId, taskId, req.body.depends_on );
+        }
         const result = await client.query(
-          `UPDATE tasks SET ${updates.join(', ')}, updated_at = NOW()
+          `UPDATE tasks SET ${[ ...updates, 'updated_at = NOW()' ].join(', ')}
            WHERE id = $${i} AND user_id = $${i + 1}
            RETURNING ${TASK_COLUMNS}`,
           values
@@ -918,6 +1043,20 @@ tasksRouter.delete(
       const client = await pool.connect();
       try {
         await client.query( 'BEGIN' );
+        // The lock serializes with dependency edits (setDependencies), so no
+        // new dependent can appear between this check and the delete.
+        await client.query( 'SELECT pg_advisory_xact_lock(hashtext($1))', [ `deps:${userId}` ] );
+        const dependents = await client.query(
+          `SELECT 1 FROM task_dependencies d JOIN tasks t ON t.id = d.depends_on_task_id
+           WHERE d.depends_on_task_id = $1 AND t.user_id = $2 LIMIT 1`,
+          [ taskId, userId ],
+        );
+        if( dependents.rows.length > 0 ) {
+          throw new AppError(
+            409,
+            'Other tasks depend on this task; delete them or change their depends_on first',
+          );
+        }
         const result = await client.query(
           'DELETE FROM tasks WHERE id = $1 AND user_id = $2 RETURNING id',
           [ taskId, userId ],
@@ -1066,7 +1205,7 @@ async function finishLifecycleRequest(
   }
 }
 
-const PAUSABLE = new Set( [ 'pending', 'scheduled', 'running' ] );
+const PAUSABLE = new Set( [ 'pending', 'scheduled', 'running', 'waiting' ] );
 
 // POST /api/v1/tasks/:id/pause - Stop new runs; an execution in progress finishes
 tasksRouter.post(
@@ -1116,6 +1255,10 @@ tasksRouter.post(
         // owns the schedule: its result plans the next run.
         if( await hasActiveExecution( client, taskId ) ) {
           return setStatus( client, taskId, 'running' );
+        }
+        if( row.schedule_type === 'dependent' ) {
+          // Waits for the next upstream success; nothing runs on resume.
+          return setStatus( client, taskId, 'waiting' );
         }
         if( row.schedule_type === 'recurring' ) {
           // Slots that passed while paused are skipped, whatever the

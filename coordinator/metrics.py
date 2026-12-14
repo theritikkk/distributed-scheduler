@@ -37,6 +37,11 @@ TASK_DISPATCH_DELAY_SECONDS = Histogram(
     buckets=(0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 300),
 )
 
+DEPENDENTS_TRIGGERED = Counter(
+    "scheduler_dependent_tasks_triggered_total",
+    "Dependent tasks scheduled because all their dependencies succeeded",
+)
+
 RECURRING_SLOTS_SKIPPED = Counter(
     "scheduler_recurring_slots_skipped_total",
     "Missed recurring slots that will not run, by misfire policy",

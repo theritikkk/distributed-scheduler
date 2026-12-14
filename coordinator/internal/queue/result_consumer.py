@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 
 from .connection import connect_blocking
 from .publisher import publish_schedule_wakeup_url
+from internal.dependencies import Triggered, trigger_dependents
 from internal.outbox import enqueue_event
 from internal.scheduling import (
     as_utc,
@@ -23,6 +24,7 @@ from metrics import (
     CONSUMER_ERRORS,
     CONSUMER_LAST_SEEN,
     CONSUMER_RECONNECTS,
+    DEPENDENTS_TRIGGERED,
     DISPATCH_LATENCY,
     RESULTS_APPLIED,
     RESULTS_REJECTED_STALE_LEASE,
@@ -46,6 +48,7 @@ class ResultApplication:
     next_run: datetime | None = None
     next_dispatch_at: datetime | None = None
     reason: str = "applied"
+    triggered: tuple[Triggered, ...] = ()
 
 
 def _map_status(status: str) -> str:
@@ -146,8 +149,17 @@ def apply_result(
             (task_id,),
         )
         task_row = cur.fetchone()
+        triggered: tuple[Triggered, ...] = ()
+        if status == "completed":
+            # Dependents run after any successful upstream run, whatever the
+            # upstream task's own status (it may have been paused since).
+            triggered = tuple(
+                trigger_dependents(cur, task_id, outbox_enabled=outbox_enabled)
+            )
         if not task_row:
-            return ResultApplication(True, task_id, execution_id, status)
+            return ResultApplication(
+                True, task_id, execution_id, status, triggered=triggered
+            )
 
         (
             schedule_type,
@@ -262,6 +274,7 @@ def apply_result(
         status,
         next_run,
         next_dispatch_at,
+        triggered=triggered,
     )
 
 
@@ -303,19 +316,23 @@ def handle_result_body(
         RESULTS_APPLIED.labels(
             coordinator_id=COORDINATOR_ID, status=result.status
         ).inc()
+        if result.triggered:
+            DEPENDENTS_TRIGGERED.inc(len(result.triggered))
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
 
-    if next_dispatch_at is not None and not outbox_enabled:
-        try:
-            publish_schedule_wakeup_url(
-                rabbit_url, result.task_id, next_dispatch_at
-            )
-        except Exception as e:
-            logger.exception("schedule next recurring wakeup: %s", e)
+    if not outbox_enabled:
+        wakeups = [(t.task_id, t.dispatch_at) for t in result.triggered]
+        if next_dispatch_at is not None:
+            wakeups.insert(0, (result.task_id, next_dispatch_at))
+        for wake_task_id, wake_at in wakeups:
+            try:
+                publish_schedule_wakeup_url(rabbit_url, wake_task_id, wake_at)
+            except Exception as e:
+                logger.exception("schedule wakeup for task %s: %s", wake_task_id, e)
 
 
 def _jitter(seconds: float) -> float:

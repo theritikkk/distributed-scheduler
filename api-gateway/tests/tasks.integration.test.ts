@@ -771,9 +771,122 @@ describeWithDatabase('task API with PostgreSQL', () => {
     expect(rerun.body.status).toBe('scheduled');
   });
 
+  it('creates dependent tasks and guards the dependency graph', async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    const upstream = async (name: string) =>
+      (
+        await request(app)
+          .post('/api/v1/tasks')
+          .set(auth)
+          .send({
+            task_name: name,
+            command_payload: { command: `echo ${name}` },
+            schedule_type: 'one-time',
+            next_execution_time: new Date(Date.now() + 3_600_000).toISOString(),
+          })
+      ).body.id as string;
+    const a = await upstream('extract');
+    const b = await upstream('fetch');
+
+    const created = await request(app)
+      .post('/api/v1/tasks')
+      .set(auth)
+      .send({
+        task_name: 'load',
+        command_payload: { command: 'echo load' },
+        schedule_type: 'dependent',
+        depends_on: [b, a, a],
+      });
+    expect(created.status).toBe(201);
+    expect(created.body.status).toBe('waiting');
+    expect(created.body.depends_on).toEqual([a, b].sort());
+    const dependentId = created.body.id as string;
+    const outbox = await pool.query('SELECT 1 FROM outbox WHERE aggregate_id = $1', [dependentId]);
+    expect(outbox.rows).toHaveLength(0);
+
+    const fetched = await request(app).get(`/api/v1/tasks/${dependentId}`).set(auth);
+    expect(fetched.body.depends_on).toEqual([a, b].sort());
+
+    const chained = await request(app)
+      .post('/api/v1/tasks')
+      .set(auth)
+      .send({
+        task_name: 'report',
+        command_payload: { command: 'echo report' },
+        schedule_type: 'dependent',
+        depends_on: [dependentId],
+      });
+    expect(chained.status).toBe(201);
+
+    // load -> report -> load would be a cycle.
+    const cycle = await request(app)
+      .put(`/api/v1/tasks/${dependentId}`)
+      .set(auth)
+      .send({ depends_on: [chained.body.id] });
+    expect(cycle.status).toBe(400);
+    expect(cycle.body.error ?? cycle.body.message ?? JSON.stringify(cycle.body)).toMatch(/cycle/);
+
+    const narrowed = await request(app)
+      .put(`/api/v1/tasks/${dependentId}`)
+      .set(auth)
+      .send({ depends_on: [a] });
+    expect(narrowed.status).toBe(200);
+    expect(narrowed.body.depends_on).toEqual([a]);
+
+    for (const body of [
+      { schedule_type: 'dependent', task_name: 'x', command_payload: { command: 'echo' } },
+      {
+        schedule_type: 'dependent',
+        task_name: 'x',
+        command_payload: { command: 'echo' },
+        depends_on: [randomUUID()],
+      },
+      {
+        schedule_type: 'one-time',
+        task_name: 'x',
+        command_payload: { command: 'echo' },
+        next_execution_time: new Date().toISOString(),
+        depends_on: [a],
+      },
+      {
+        schedule_type: 'dependent',
+        task_name: 'x',
+        command_payload: { command: 'echo' },
+        depends_on: ['not-a-uuid'],
+      },
+    ]) {
+      const bad = await request(app).post('/api/v1/tasks').set(auth).send(body);
+      expect(bad.status).toBe(400);
+    }
+    const self = await request(app)
+      .put(`/api/v1/tasks/${dependentId}`)
+      .set(auth)
+      .send({ depends_on: [dependentId] });
+    expect(self.status).toBe(400);
+    const toRecurring = await request(app)
+      .put(`/api/v1/tasks/${dependentId}`)
+      .set(auth)
+      .send({ schedule_type: 'recurring', cron_expression: '* * * * *' });
+    expect(toRecurring.status).toBe(400);
+
+    const blockedDelete = await request(app).delete(`/api/v1/tasks/${a}`).set(auth);
+    expect(blockedDelete.status).toBe(409);
+    const stillThere = await request(app).get(`/api/v1/tasks/${a}`).set(auth);
+    expect(stillThere.status).toBe(200);
+
+    const paused = await request(app).post(`/api/v1/tasks/${dependentId}/pause`).set(auth);
+    expect(paused.body.status).toBe('paused');
+    const resumed = await request(app).post(`/api/v1/tasks/${dependentId}/resume`).set(auth);
+    expect(resumed.body.status).toBe('waiting');
+
+    const runNow = await request(app).post(`/api/v1/tasks/${dependentId}/run`).set(auth);
+    expect(runNow.status).toBe(202);
+    expect(runNow.body.status).toBe('scheduled');
+  });
+
   it('lists tasks for the authenticated user', async () => {
     const response = await request(app)
-      .get('/api/v1/tasks')
+      .get('/api/v1/tasks?limit=100')
       .set('Authorization', `Bearer ${token}`);
 
     expect(response.status).toBe(200);

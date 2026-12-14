@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     task_name VARCHAR(255) NOT NULL,
     command_payload JSONB NOT NULL,
-    schedule_type VARCHAR(20) NOT NULL CHECK (schedule_type IN ('one-time', 'recurring')),
+    schedule_type VARCHAR(20) NOT NULL,
     cron_expression VARCHAR(100),
     next_execution_time TIMESTAMPTZ NOT NULL,
     dispatch_at TIMESTAMPTZ NOT NULL,
@@ -27,14 +27,19 @@ CREATE TABLE IF NOT EXISTS tasks (
     timezone TEXT NOT NULL DEFAULT 'UTC',
     misfire_policy TEXT NOT NULL DEFAULT 'skip',
     misfire_catch_up_limit INTEGER NOT NULL DEFAULT 10,
+    last_triggered_at TIMESTAMPTZ,
     status VARCHAR(20) NOT NULL DEFAULT 'pending',
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT tasks_schedule_type_check CHECK (
+        schedule_type IN ('one-time', 'recurring', 'dependent')
+    ),
     CONSTRAINT tasks_status_check CHECK (
-        status IN ('pending', 'scheduled', 'running', 'completed', 'failed', 'cancelled', 'paused')
+        status IN ('pending', 'scheduled', 'running', 'completed', 'failed',
+                   'cancelled', 'paused', 'waiting')
     ),
     CONSTRAINT cron_required_for_recurring CHECK (
-        (schedule_type = 'one-time' AND cron_expression IS NULL) OR
+        (schedule_type IN ('one-time', 'dependent') AND cron_expression IS NULL) OR
         (schedule_type = 'recurring' AND cron_expression IS NOT NULL)
     ),
     CONSTRAINT tasks_jitter_seconds_range CHECK (jitter_seconds BETWEEN 0 AND 3600),
@@ -53,6 +58,18 @@ CREATE INDEX idx_tasks_status ON tasks(status);
 CREATE INDEX idx_tasks_next_execution_time ON tasks(next_execution_time) WHERE status IN ('pending', 'scheduled');
 CREATE INDEX idx_tasks_dispatch_at_due ON tasks(dispatch_at) WHERE status IN ('pending', 'scheduled');
 CREATE INDEX idx_tasks_user_status ON tasks(user_id, status);
+
+-- Dependencies of "dependent" tasks: task_id runs after depends_on_task_id
+-- succeeds. The API refuses to delete a task that others still depend on.
+CREATE TABLE IF NOT EXISTS task_dependencies (
+    task_id            UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    depends_on_task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (task_id, depends_on_task_id),
+    CONSTRAINT task_dependencies_not_self CHECK (task_id <> depends_on_task_id)
+);
+
+CREATE INDEX idx_task_dependencies_upstream ON task_dependencies (depends_on_task_id);
 
 -- Task executions: history of each run
 CREATE TABLE IF NOT EXISTS task_executions (
