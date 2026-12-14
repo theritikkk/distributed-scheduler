@@ -132,3 +132,37 @@ def test_parses_command_allowlist() -> None:
 def test_rejects_allowlist_entries_with_whitespace() -> None:
     with pytest.raises(ConfigError, match="COMMAND_ALLOWLIST"):
         load_config(_dev_env(COMMAND_ALLOWLIST="echo,bad entry"))
+
+
+def test_command_sandbox_defaults() -> None:
+    config = load_config(_dev_env(COMMAND_TIMEOUT_SEC="120"))
+
+    assert config.command_env_passthrough == ()
+    assert config.command_cpu_sec == 120
+    assert config.command_memory_mb == 0
+    assert config.command_max_processes == 0
+    assert config.command_max_file_mb == 64
+
+
+def test_parses_command_sandbox_settings() -> None:
+    config = load_config(
+        _dev_env(
+            COMMAND_ENV_PASSTHROUGH="TEAM_TOKEN, HTTPS_PROXY",
+            COMMAND_CPU_SEC="0",
+            COMMAND_MEMORY_MB="512",
+            COMMAND_MAX_PROCESSES="64",
+            COMMAND_MAX_FILE_MB="0",
+        )
+    )
+
+    assert config.command_env_passthrough == ("TEAM_TOKEN", "HTTPS_PROXY")
+    assert config.command_cpu_sec == 0
+    assert config.command_memory_mb == 512
+    assert config.command_max_processes == 64
+    assert config.command_max_file_mb == 0
+
+
+@pytest.mark.parametrize("value", ["PATH", "SCHEDULER_EXECUTION_ID", "not-valid"])
+def test_rejects_invalid_or_reserved_passthrough(value: str) -> None:
+    with pytest.raises(ConfigError, match="COMMAND_ENV_PASSTHROUGH"):
+        load_config(_dev_env(COMMAND_ENV_PASSTHROUGH=value))

@@ -38,6 +38,11 @@ class WorkerConfig:
     otel_exporter_endpoint: str
     otel_sampler_arg: float
     command_allowlist: tuple[str, ...] = ()
+    command_env_passthrough: tuple[str, ...] = ()
+    command_cpu_sec: int = 0
+    command_memory_mb: int = 0
+    command_max_processes: int = 0
+    command_max_file_mb: int = 0
 
     @property
     def is_production(self) -> bool:
@@ -70,6 +75,16 @@ def _allowlist(env: Mapping[str, str], key: str) -> tuple[str, ...]:
         if any(ch.isspace() for ch in entry):
             raise ConfigError(f"{key} entries must not contain whitespace: {entry!r}")
     return entries
+
+
+def _env_names(env: Mapping[str, str], key: str) -> tuple[str, ...]:
+    """Comma-separated environment variable names passed to task commands."""
+    from sandbox import parse_env_names
+
+    try:
+        return parse_env_names(_read(env, key))
+    except ValueError as exc:
+        raise ConfigError(f"{key}: {exc}") from exc
 
 
 def _required_or_dev(
@@ -193,6 +208,8 @@ def load_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
     for warning in warnings_list:
         warnings.warn(f"[config] {warning}", stacklevel=2)
 
+    command_timeout_sec = _int(values, "COMMAND_TIMEOUT_SEC", 300, 1, 86_400)
+
     outbox_enabled = _bool(values, "OUTBOX_ENABLED", True)
     rabbitmq_queue_type = _choice(
         values, "RABBITMQ_QUEUE_TYPE", "classic", {"classic", "quorum"}
@@ -212,7 +229,7 @@ def load_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
         retry_jitter_mode=_choice(
             values, "RETRY_JITTER_MODE", "full", {"full", "equal", "none"}
         ),
-        command_timeout_sec=_int(values, "COMMAND_TIMEOUT_SEC", 300, 1, 86_400),
+        command_timeout_sec=command_timeout_sec,
         max_output_bytes=_int(
             values, "MAX_OUTPUT_BYTES", 1_048_576, 1_024, 104_857_600
         ),
@@ -231,4 +248,9 @@ def load_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
         ),
         otel_sampler_arg=_float(values, "OTEL_SAMPLER_ARG", 0.1, 0.0, 1.0),
         command_allowlist=_allowlist(values, "COMMAND_ALLOWLIST"),
+        command_env_passthrough=_env_names(values, "COMMAND_ENV_PASSTHROUGH"),
+        command_cpu_sec=_int(values, "COMMAND_CPU_SEC", command_timeout_sec, 0, 86_400),
+        command_memory_mb=_int(values, "COMMAND_MEMORY_MB", 0, 0, 1_048_576),
+        command_max_processes=_int(values, "COMMAND_MAX_PROCESSES", 0, 0, 1_000_000),
+        command_max_file_mb=_int(values, "COMMAND_MAX_FILE_MB", 64, 0, 1_048_576),
     )

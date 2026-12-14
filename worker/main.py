@@ -20,6 +20,8 @@ import pika  # type: ignore[import-untyped]
 from prometheus_client import start_http_server
 
 from config import load_config
+from errors import CommandRejected
+from sandbox import CommandLimits, TaskContext, command_env, describe_exit, wrap_argv
 from db_pool import WorkerDbPool
 from outbox import OutboxEvent, enqueue_event, enqueue_events
 from metrics import (
@@ -449,10 +451,6 @@ def _truncate_output(value: str, limit: int = CONFIG.max_output_bytes) -> str:
     return truncated + "\n[output truncated by scheduler]"
 
 
-class CommandRejected(Exception):
-    """The payload can never run as given, so the worker does not retry it."""
-
-
 def is_command_allowed(
     executable: str, allowlist: tuple[str, ...] | None = None
 ) -> bool:
@@ -466,6 +464,20 @@ def is_command_allowed(
     return not entries or executable in entries
 
 
+def parse_payload(payload_str: str) -> dict:
+    """Decode ``command_payload``; it must hold exactly one of command or argv."""
+    try:
+        payload = json.loads(payload_str)
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise CommandRejected("command_payload is not valid JSON") from exc
+    if not isinstance(payload, dict):
+        raise CommandRejected("command_payload must be a JSON object")
+    forms = [key for key in ("command", "argv") if key in payload]
+    if len(forms) > 1:
+        raise CommandRejected("command_payload must contain only one of command or argv")
+    return payload
+
+
 def command_argv(
     payload_str: str, allowlist: tuple[str, ...] | None = None
 ) -> list[str]:
@@ -475,13 +487,10 @@ def command_argv(
     ``{"command": "prog a b"}`` is split on whitespace (no quoting, no shell).
     Raises ``CommandRejected`` for payloads that cannot succeed on a retry.
     """
-    try:
-        payload = json.loads(payload_str)
-    except (json.JSONDecodeError, TypeError) as exc:
-        raise CommandRejected("command_payload is not valid JSON") from exc
-    if not isinstance(payload, dict):
-        raise CommandRejected("command_payload must be a JSON object")
+    return _payload_argv(parse_payload(payload_str), allowlist)
 
+
+def _payload_argv(payload: dict, allowlist: tuple[str, ...] | None = None) -> list[str]:
     argv = payload.get("argv")
     if argv is not None:
         if (
@@ -507,22 +516,42 @@ def command_argv(
     return parts
 
 
-def execute_task(payload_str: str, timeout_sec=CONFIG.command_timeout_sec):
+def command_limits() -> CommandLimits:
+    return CommandLimits(
+        cpu_sec=CONFIG.command_cpu_sec,
+        memory_mb=CONFIG.command_memory_mb,
+        max_processes=CONFIG.command_max_processes,
+        max_file_mb=CONFIG.command_max_file_mb,
+    )
+
+
+def execute_task(
+    payload_str: str,
+    timeout_sec=CONFIG.command_timeout_sec,
+    context: TaskContext | None = None,
+):
+    """Run one attempt of a task and return ``(output, error)``.
+
+    Commands run without a shell, with a minimal environment (never the
+    worker's own) and the configured resource limits.
+    """
+    context = context or TaskContext()
     try:
-        parts = command_argv(payload_str)
+        parts = _payload_argv(parse_payload(payload_str))
     except CommandRejected as exc:
         return "", exc
     try:
         out = subprocess.run(
-            parts,
+            wrap_argv(parts, command_limits()),
             capture_output=True,
             text=True,
             timeout=timeout_sec,
+            env=command_env(context, CONFIG.command_env_passthrough),
         )
         combined = _truncate_output((out.stdout or "") + (out.stderr or ""))
         if out.returncode == 0:
             return combined, None
-        return combined, Exception(f"exit code {out.returncode}")
+        return combined, Exception(describe_exit(out.returncode))
     except subprocess.TimeoutExpired as e:
         combined = _truncate_output((e.stdout or "") + (e.stderr or ""))
         return combined, e
@@ -793,7 +822,15 @@ def _handle_task_body(channel, method, body, worker_id: str | None = None):
     heartbeat.worker_id = wid
     heartbeat.start()
     try:
-        output, err = execute_task(payload_str)
+        output, err = execute_task(
+            payload_str,
+            context=TaskContext(
+                task_id=str(task_id or ""),
+                execution_id=str(execution_id),
+                attempt=attempt,
+                scheduled_for=str(msg.get("scheduledFor") or ""),
+            ),
+        )
         # The command is finished; stop extending the lease before writing the
         # outcome. A retry update or result publish is immediate and still
         # guarded by the current lease id.
@@ -900,7 +937,11 @@ def _handle_task_body(channel, method, body, worker_id: str | None = None):
             TASKS_ACKED.labels(worker_id=wid).inc()
             return
 
-        dlq_reason = "max_retries_exceeded" if retryable else "command_rejected"
+        dlq_reason = (
+            "max_retries_exceeded"
+            if retryable
+            else getattr(err, "reason", "command_rejected")
+        )
         result = _result_message(
             task_id,
             execution_id,

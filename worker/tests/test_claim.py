@@ -289,7 +289,7 @@ def test_completed_worker_result_is_committed_to_outbox(monkeypatch) -> None:
     monkeypatch.setattr(worker_main, "DATABASE_URL", TEST_URL)
     monkeypatch.setattr(worker_main, "OUTBOX_ENABLED", True)
     monkeypatch.setattr(worker_main, "LeaseHeartbeat", _FakeHeartbeat)
-    monkeypatch.setattr(worker_main, "execute_task", lambda _payload: ("ok", None))
+    monkeypatch.setattr(worker_main, "execute_task", lambda _payload, **_kwargs: ("ok", None))
 
     conn = psycopg2.connect(TEST_URL)
     conn.autocommit = False

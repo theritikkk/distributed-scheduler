@@ -99,7 +99,7 @@ def test_failed_task_is_retried_with_jittered_backoff(monkeypatch) -> None:
     monkeypatch.setattr(
         worker_main,
         "execute_task",
-        lambda _payload: ("", Exception("boom")),
+        lambda _payload, **_kwargs: ("", Exception("boom")),
     )
     monkeypatch.setattr(
         worker_main,
@@ -129,7 +129,7 @@ def test_retry_db_update_failure_does_not_publish_retry(monkeypatch) -> None:
     monkeypatch.setattr(
         worker_main,
         "execute_task",
-        lambda _payload: ("", Exception("boom")),
+        lambda _payload, **_kwargs: ("", Exception("boom")),
     )
     monkeypatch.setattr(
         worker_main,
@@ -164,7 +164,7 @@ def test_failed_task_at_max_retries_goes_to_dlq_and_result(monkeypatch) -> None:
     monkeypatch.setattr(
         worker_main,
         "execute_task",
-        lambda _payload: ("partial", Exception("boom")),
+        lambda _payload, **_kwargs: ("partial", Exception("boom")),
     )
     channel = FakeChannel()
 
@@ -190,7 +190,7 @@ def test_rejected_command_fails_without_retry(monkeypatch) -> None:
     monkeypatch.setattr(
         worker_main,
         "execute_task",
-        lambda _payload: ("", CommandRejected("executable 'rm' is not in COMMAND_ALLOWLIST")),
+        lambda _payload, **_kwargs: ("", CommandRejected("executable 'rm' is not in COMMAND_ALLOWLIST")),
     )
 
     def fail_if_called(*_args, **_kwargs):
@@ -224,7 +224,7 @@ def test_completed_execution_is_skipped_without_running_or_publishing(
     )
     called = False
 
-    def fail_if_called(_payload):
+    def fail_if_called(_payload, **_kwargs):
         nonlocal called
         called = True
         return "", None
@@ -282,7 +282,7 @@ def test_completed_task_publishes_lease_guarded_result(monkeypatch) -> None:
     monkeypatch.setattr(
         worker_main,
         "execute_task",
-        lambda _payload: ("ok", None),
+        lambda _payload, **_kwargs: ("ok", None),
     )
     channel = FakeChannel()
 
@@ -304,7 +304,7 @@ def test_completed_task_enqueues_result_event_before_ack(monkeypatch) -> None:
     monkeypatch.setattr(
         worker_main,
         "execute_task",
-        lambda _payload: ("ok", None),
+        lambda _payload, **_kwargs: ("ok", None),
     )
     events: list[OutboxEvent] = []
     monkeypatch.setattr(
@@ -329,7 +329,7 @@ def test_final_failure_enqueues_dlq_and_result_together(monkeypatch) -> None:
     monkeypatch.setattr(
         worker_main,
         "execute_task",
-        lambda _payload: ("partial", Exception("boom")),
+        lambda _payload, **_kwargs: ("partial", Exception("boom")),
     )
     events: list[OutboxEvent] = []
     monkeypatch.setattr(
@@ -357,7 +357,7 @@ def test_retry_uses_outbox_without_direct_publish(monkeypatch) -> None:
     monkeypatch.setattr(
         worker_main,
         "execute_task",
-        lambda _payload: ("", Exception("boom")),
+        lambda _payload, **_kwargs: ("", Exception("boom")),
     )
     monkeypatch.setattr(
         worker_main,
