@@ -24,7 +24,11 @@ export function admissionMiddleware(
   res: Response,
   next: NextFunction,
 ): void {
-  const utilization = pool.totalCount / Math.max(1, config.dbPoolMax);
+  // Connections checked out by requests. Idle connections stay in the pool
+  // for DB_IDLE_TIMEOUT_MS after a burst and are free capacity, not load;
+  // counting them rejected every request until they timed out.
+  const inUse = Math.max(0, pool.totalCount - pool.idleCount);
+  const utilization = inUse / Math.max(1, config.dbPoolMax);
   dbPoolUtilization.set(utilization);
   dbPoolWaiting.set(pool.waitingCount);
 
