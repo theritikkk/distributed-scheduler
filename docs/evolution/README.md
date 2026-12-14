@@ -48,8 +48,8 @@ flowchart LR
   open. The v1.6.0 code was re-validated in the AWS HA lab on 2026-11-12 with
   these features off.
 
-**Current hardening pass (2026-12-11/12, uncommitted).** This is not a new version page
-yet. It adds per-node nginx TLS, S3-backed WAL-G PITR, optional Route53 DNS,
+**Current hardening pass (2026-12-11 to 2026-12-14, commits `884eafd` and `8e51195`).**
+This is not a new version page yet. It adds per-node nginx TLS, S3-backed WAL-G PITR, optional Route53 DNS,
 PagerDuty/Slack routing, a scoped AWS deployer role, and AWS drill scripts for PITR,
 Redis Cluster, quorum partition, and AZ loss. The PITR restore, quorum partition,
 per-node TLS, Redis Sentinel, and container-level AZ loss paths were then measured on the
@@ -58,7 +58,8 @@ accepted messages lost, 3/3 HTTPS endpoints, a 10 s Sentinel failover, and AZ-lo
 of 17 s (PostgreSQL), 20 s (API), and 24 s (RabbitMQ) with a 47 s node rejoin. The
 2026-12-13 test-9 run then measured Redis Cluster (12 s failover), whole-instance
 termination (33/38/42/46 s), real PagerDuty/webhook delivery, and a 15-minute soak with a
-mid-run failover. Reports:
+mid-run failover. PITR was revalidated after the rebuild on 2026-12-14 (7 s, marker row recovered),
+and the lab and its buckets were destroyed the same day. Reports:
 [`test-8`](../../screenshots/deployment/test-8/README.md) and
 [`test-9`](../../screenshots/deployment/test-9/README.md). The v1.5.0/v1.6.0 AWS
 measurements above remain historical and must not be mixed with these runs. See

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 972 632" width="972" height="632" role="img" aria-label="Sequence for creating a task: the client posts to the API, which verifies the JWT, takes a rate-limit token from Redis, runs admission, computes dispatch_at, checks the idempotency cache, then in one PostgreSQL transaction claims the idempotency key, inserts the task, inserts the outbox row, marks the key completed and commits, then returns 201.">
+<title>Sequence for creating a task: the client posts to the API, which verifies the JWT, takes a rate-limit token from Redis, runs admission, computes dispatch_at, checks the idempotency cache, then in one PostgreSQL transaction claims the idempotency key, inserts the task, inserts the outbox row, marks the key completed and commits, then returns 201.</title>
+<style>
+svg{--plate:#ffffff;--card:#fbfbf2;--sea:#bfe3ee;--qf:#fde4f0;--ink:#13242e;--muted:#4b5d66;--route:#d6127e;--brown:#a8551b;--band:#eef6f8}
+@media (prefers-color-scheme:dark){svg{--plate:#10232c;--card:#16313d;--sea:#1b4a5b;--qf:#45182f;--ink:#e3edf0;--muted:#9db4bc;--route:#ff5aa8;--brown:#e39a5e;--band:#132e39}}
+text{fill:var(--ink);font:13px Overpass,"Segoe UI",Helvetica,Arial,sans-serif}
+.h{font-weight:700;font-size:14px}.s{font-size:12px;fill:var(--muted)}.m{font:12px "SFMono-Regular",Menlo,Consolas,monospace}
+.k{font-weight:700;font-size:13px;fill:var(--brown)}.c{text-anchor:middle}.e{text-anchor:end}
+.lb{font-size:12px;paint-order:stroke;stroke:var(--plate);stroke-width:5px;stroke-linejoin:round}.lr{fill:var(--route);font-weight:700}
+.bg{fill:var(--plate)}
+.b{fill:var(--card);stroke:var(--ink);stroke-width:1.3}.d{fill:var(--sea);stroke:var(--ink);stroke-width:1.3}
+.q{fill:var(--qf);stroke:var(--route);stroke-width:1.4}.n{fill:none;stroke:var(--brown);stroke-width:1.4;stroke-dasharray:5 4}
+.fr{fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:2 4}.bd{fill:var(--band)}
+.l,.l0,.r,.g,.g0,.x,.ret,.rr,.rail,.lf{fill:none}.l,.l0{stroke:var(--ink);stroke-width:1.4}
+.l,.ret,.x{marker-end:url(#ai)}.r{stroke:var(--route);stroke-width:2.6;marker-end:url(#ar)}.rail{stroke:var(--route);stroke-width:3}
+.rr{stroke:var(--route);stroke-width:2.2;stroke-dasharray:6 4;marker-end:url(#ar)}
+.g,.g0{stroke:var(--brown);stroke-width:1.6;stroke-dasharray:6 4}.g{marker-end:url(#ag)}
+.ret{stroke:var(--ink);stroke-width:1.2;stroke-dasharray:5 4}.x{stroke:var(--muted);stroke-width:1.2;stroke-dasharray:3 3}
+.lf{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 5}
+</style>
+<defs>
+<marker id="ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--ink)"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--route)"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--brown)"/></marker>
+</defs>
+<rect class="bg" x="-16" y="-16" width="972" height="632" rx="14"/>
+<rect class="b" x="10" y="14" width="140" height="38" rx="8"/><text class="h c" x="80" y="38">Client</text>
+<rect class="b" x="230" y="14" width="140" height="38" rx="8"/><text class="h c" x="300" y="38">API gateway</text>
+<rect class="b" x="470" y="14" width="140" height="38" rx="8"/><text class="h c" x="540" y="38">Redis</text>
+<rect class="d" x="720" y="14" width="140" height="38" rx="8"/><text class="h c" x="790" y="38">PostgreSQL</text>
+<path class="lf" d="M80 52V596M300 52V596M540 52V596M790 52V596"/>
+<path class="r" d="M80 86H298"/><text class="lb lr c" x="190" y="78">POST /tasks + Idempotency-Key</text>
+<rect class="b" x="308" y="104" width="200" height="26" rx="6"/><text x="318" y="121" style="font-size:12px">verify JWT · validate body</text>
+<path class="l" d="M300 160H538"/><text class="lb c" x="420" y="152">take token · user:tasks</text>
+<path class="ret" d="M540 188H302"/><text class="lb c" x="420" y="180">allow (or 429)</text>
+<rect class="b" x="308" y="204" width="210" height="26" rx="6"/><text x="318" y="221" style="font-size:12px">admission: DB pool · queue depth</text>
+<rect class="b" x="308" y="240" width="220" height="26" rx="6"/><text x="318" y="257" style="font-size:12px">UUID → offset → dispatch_at</text>
+<path class="l" d="M300 294H538"/><text class="lb c" x="420" y="286">cached reply for this key?</text>
+<path class="ret" d="M540 320H302"/><text class="lb c" x="420" y="312">miss</text>
+<rect class="n" x="290" y="334" width="610" height="202" rx="8"/><text class="k" x="306" y="352">one PostgreSQL transaction</text>
+<path class="l" d="M300 380H788"/><text class="lb c m" x="545" y="372">BEGIN</text>
+<path class="l" d="M300 408H788"/><text class="lb c m" x="545" y="400">INSERT idempotency_keys · in_progress · ON CONFLICT DO NOTHING</text>
+<path class="l" d="M300 436H788"/><text class="lb c m" x="545" y="428">INSERT tasks · status = scheduled</text>
+<path class="r" d="M300 464H788"/><text class="lb lr c m" x="545" y="456">INSERT outbox · task.scheduled</text>
+<path class="l" d="M300 492H788"/><text class="lb c m" x="545" y="484">UPDATE idempotency_keys → completed + stored 201</text>
+<path class="l" d="M300 520H788"/><text class="lb c m" x="545" y="512">COMMIT</text>
+<path class="rr" d="M300 560H82"/><text class="lb lr c" x="190" y="552">201 · task JSON</text>
+<text class="s c" x="790" y="566">outbox row waits for</text><text class="s c" x="790" y="582">the coordinator's relay</text>
+</svg>

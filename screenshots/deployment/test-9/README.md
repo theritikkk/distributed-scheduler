@@ -410,8 +410,8 @@ base backup plus 13 WAL segments at capture.
   Slack-compatible receiver, not a workspace.
 - The soak is 15 minutes at 10 VUs, not a multi-hour endurance run.
 - PITR replay is to the end of archived WAL. RPO remains bounded by WAL archive
-  latency (`archive_timeout=60s`), and the bucket is the only copy after
-  `terraform destroy`.
+  latency (`archive_timeout=60s`). With the lab default `backup_force_destroy=true`,
+  `terraform destroy` deletes the bucket as well (see the last caveat).
 - Redis Cluster state (rate-limit counters) is ephemeral and resets on failover;
   Redis is not authoritative for tasks.
 - The Grafana admin password appeared in an earlier operator transcript; rotate

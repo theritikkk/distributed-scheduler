@@ -199,8 +199,13 @@ redis_key          = rl:global:ingress:<hash(client_ip)>:shard:<index>
 - The reported `limit` is the total burst, while `remaining` is the selected
   shard's remaining count. That is conservative: other shards may have tokens,
   but the API never over-advertises capacity.
-- `GLOBAL_INGRESS_SHARDS=1` is the compatibility setting and reproduces the
-  previous single-key behavior.
+- Because `<hash(client_ip)>` is part of the Redis key, every client address has its
+  own shard buckets. The limiter therefore bounds each client at roughly
+  `GLOBAL_INGRESS_RPS / shards` (125 rps, burst 250 with the defaults); it does not cap
+  the total across clients at `GLOBAL_INGRESS_RPS`. `GLOBAL_INGRESS_SHARDS=1` gives each
+  client the full `GLOBAL_INGRESS_RPS` on `rl:global:ingress:<hash>:shard:0`; it is not
+  a single shared key. A true global budget needs the bucket key to be
+  `rl:global:ingress:shard:<index>`, with the client hash used only to pick the shard.
 - `scheduler_ratelimit_shards{scope="global:ingress"}` exposes the configured
   count for dashboards and the `GlobalIngressShardsMissing` alert.
 

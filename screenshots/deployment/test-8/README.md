@@ -1,7 +1,7 @@
 # AWS HA Lab Evidence — TLS, PITR, Scoped Access, Four Drills (2026-12-12)
 
 Live evidence from the three-node AWS HA lab, captured on **2026-12-12** during
-the current hardening pass (uncommitted): per-node nginx TLS, S3-backed WAL-G
+the 2026-12 hardening pass (committed in `884eafd`): per-node nginx TLS, S3-backed WAL-G
 PITR, scoped AWS access, Alertmanager routing, and four production drills against
 the real cluster.
 
@@ -15,7 +15,7 @@ the real cluster.
 > test-7 (`028591095279`).** Every number and log line in this folder comes from
 > the live `ap-south-1` lab. It is a single validation run, not a benchmark or an
 > availability guarantee. The lab was still running when this evidence was
-> captured; nothing was destroyed.
+> captured; nothing was destroyed then. It was destroyed on 2026-12-14, after test-9.
 
 ---
 
@@ -437,8 +437,8 @@ The live monitoring URLs are `http://<node1-public-ip>:9091` (Prometheus) and
   a public trust chain.
 - **Stale replica PITR metrics are expected.** Replicas keep the last value they
   exported as primary; the alert rules are scoped to `is_primary=1`.
-- **The lab is still running.** These captures cost real Spot/EBS/S3 usage;
-  destroy it with `terraform destroy` when the evidence is no longer needed.
+- **The lab was running at capture.** It was rebuilt for test-9 and then destroyed,
+  with its S3 buckets, on 2026-12-14; none of the endpoints above exist any more.
 - **One warning was firing at capture** (`CoordinatorConsumerReconnects`) because the
   drills intentionally reconnect consumers; it routed to Slack and resolved after its
   evaluation window (0 active alerts on the follow-up check).

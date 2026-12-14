@@ -1,5 +1,7 @@
 # 01 — request lifecycle
 
+![Create-task sequence](../assets/diagrams/03-create-task.svg)
+
 ## Creating a task
 
 ```mermaid
@@ -74,8 +76,8 @@ stateDiagram-v2
     running --> completed: result applied
     running --> failed: result after final attempt
     running --> scheduled: recurring result schedules next slot
-    scheduled --> cancelled: cancel request
-    running --> cancelled: cancel request
+    scheduled --> cancelled: PUT status=cancelled
+    running --> cancelled: PUT status=cancelled
     completed --> [*]
     failed --> [*]
     cancelled --> [*]
@@ -84,6 +86,15 @@ stateDiagram-v2
 `task_executions` has its own status (`pending` → `running` → `completed` /
 `failed` / `timeout` / `cancelled`). The task status is the aggregate view; the
 execution row is the unit of work and the unit of lease protection.
+
+### Cancel versus delete
+
+Cancelling is `PUT /api/v1/tasks/:id` with `"status": "cancelled"`. It commits a
+`task.cancelled` outbox row in the same transaction, and the relay marks the task's
+pending `scheduled_events` rows cancelled. `DELETE /api/v1/tasks/:id` removes the task
+row, and the foreign keys cascade to its executions and attempts, but it writes no
+outbox event: a pending timer stays until it fires, and the due consumer then finds no
+task and skips it.
 
 ## Why the ID is generated before the insert
 

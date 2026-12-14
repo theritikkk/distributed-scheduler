@@ -18,7 +18,12 @@ queue-leader loss, and HA observability; that historical capture remains
 **54 rules / 29 targets**. The current tree has **60 rules** and additional nginx/node
 scrape jobs. v1.6.0 adds default-off Phase 7 caches, tenant quotas, sharded ingress,
 tracing, and bounded archival, validated locally with every Phase 7 flag off during the
-AWS drills. See the [test-7 evidence](../screenshots/deployment/test-7/README.md), the
+AWS drills. The 2026-12-12 test-8 and 2026-12-13/14 test-9 runs then measured PITR,
+per-node TLS, a quorum partition, Redis Sentinel and Redis Cluster failover, node and
+whole-instance loss, real alert delivery, and a 15-minute soak; that lab was destroyed on
+2026-12-14. See the [test-7 evidence](../screenshots/deployment/test-7/README.md),
+[test-8](../screenshots/deployment/test-8/README.md),
+[test-9](../screenshots/deployment/test-9/README.md), the
 [version records](evolution/README.md), [internals](internals/README.md), and the
 [HA drill README](../deploy/ha-lab/drills/README.md). It is also credit-based and not a
 production deployment.
@@ -408,31 +413,33 @@ There are two separate evidence packages. Keep their labels when linking them:
 - [Local E2E evidence and reproduction commands](../screenshots/deployment/test-6/README.md)
 - [Local 300-task benchmark result](../screenshots/deployment/test-6/benchmark.png)
 - [AWS HA lab evidence and drill results](../screenshots/deployment/test-7/README.md)
-- [Current AWS hardening evidence (test-8)](../screenshots/deployment/test-8/README.md)
+- [AWS hardening evidence (test-8)](../screenshots/deployment/test-8/README.md)
+- [AWS Redis Cluster, instance termination, delivery and soak evidence (test-9)](../screenshots/deployment/test-9/README.md)
+- [Architecture diagrams (SVG)](assets/diagrams/README.md)
 - [Final architecture](assets/architecture.png)
 - [Phase 7 scaling plane](assets/phase7-scaling.png)
 
 The test-6 images are local evidence only and must not be presented as an AWS
 capture. Re-provision `deploy/ha-lab/` to reproduce the AWS drills.
 
-### Current HA lab controls (2026-12-12, uncommitted)
+### Current HA lab controls (measured 2026-12-12 and 2026-12-13/14)
 
-These implementation changes were measured on the live three-node AWS lab on
-2026-12-12. The historical test-7 capture remains separate.
+These implementation changes were measured on the live three-node AWS lab in test-8
+(2026-12-12) and test-9 (2026-12-13/14). The historical test-7 capture remains separate.
 
 | Area | Implementation | How to validate |
 |------|----------------|-----------------|
 | Client entry point | nginx on all three nodes: TLS `:8443`, HTTP `:8081` health/redirect, `/ready`, loopback-only stub status, HAProxy `:8080` VPC-only | `tests/nginx-lb/run.sh`; `curl -kfsS https://<node-ip>:8443/ready` |
 | Stable name | Optional Route53 multivalue A records with per-node health checks (`route53_zone_id`, `api_dns_name`) | `terraform output api_dns_url`; see [internals/08](internals/08-load-balancing.md) |
 | PITR | WAL-G v3.0.10 into a versioned/encrypted/lifecycle-managed S3 bucket; Patroni `archive_mode`, `archive_command`, `archive_timeout=60`; 6-hour base-backup timer plus a 2-minute metric-refresh timer; backup/archive alerts | `systemctl list-timers 'scheduler-wal-g-*'`; `./deploy/ha-lab/drills/pitr-restore.sh` |
-| Redis HA | Sentinel remains the default; `REDIS_MODE=cluster` deploys a six-node cluster with cross-node replicas | `./deploy/ha-lab/drills/redis-failover.sh` |
+| Redis HA | Sentinel remains the default (10 s failover in test-8); `REDIS_MODE=cluster` deploys a six-node cluster with cross-node replicas (12 s failover in test-9) | `./deploy/ha-lab/drills/redis-failover.sh` |
 | Broker partition | Quorum queues with `pause_minority`; the drill creates a dedicated queue and isolates brokers without touching application queues | `./deploy/ha-lab/drills/quorum-partition.sh` |
-| AZ loss | Stops every container on one node and measures PostgreSQL, API, and RabbitMQ recovery | `./deploy/ha-lab/drills/az-loss.sh` |
-| Paging | Critical→PagerDuty, warning→Slack, other severities→default webhook, startup-rendered Alertmanager config, critical/warning inhibition | `make alertmanager-test`; `make alert-test` |
+| AZ loss | `az-loss.sh` stops every container on one node; `node-termination.sh` terminates the whole instance | `./deploy/ha-lab/drills/az-loss.sh`; `./deploy/ha-lab/drills/node-termination.sh` |
+| Paging | Critical→PagerDuty, warning→Slack, other severities→default webhook, startup-rendered Alertmanager config, critical/warning inhibition; real delivery proven in test-9 (PagerDuty HTTP 202) | `make alertmanager-test`; `make alert-test`; `make alert-delivery-test` |
 | AWS identity | Scoped deployer policy plus instance profile; no static keys on nodes; read-only preflight | `make aws-preflight`; [aws-access runbook](runbooks/aws-access.md) |
 
-The historical test-7 numbers stay 54 rules and 29 targets. The 2026-12-12 run
-reported 60 rules and 35/35 targets; verify with `promtool check rules` and the
+The historical test-7 numbers stay 54 rules and 29 targets. The 2026-12-12 and
+2026-12-13/14 runs reported 60 rules and 35/35 targets; verify with `promtool check rules` and the
 Prometheus targets page after deployment. Do not rewrite the test-7 capture to match
 the current tree.
 

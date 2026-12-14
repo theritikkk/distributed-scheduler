@@ -97,7 +97,7 @@ execution slot, and the outbox relay published the dispatch and result events.
 
 | Parameter | Value |
 |-----------|-------|
-| Tasks | 300 one-time shell tasks |
+| Tasks | 300 one-time command tasks |
 | Submission concurrency | 20 |
 | Due time | one shared `next_execution_time` for every task |
 | Workers | 10 replicas |

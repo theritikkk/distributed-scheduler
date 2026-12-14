@@ -12,6 +12,10 @@ Jitter moves the **dispatch** time, not the logical schedule. A task scheduled
 for 12:00 with 60 s of jitter is still the 12:00 slot; it may be released between
 12:00:00 and 12:01:00.
 
+The offset is applied only when the master switch `SCHEDULER_JITTER_ENABLED=true` (API
+and coordinator). It defaults to `false`: the API still validates and stores
+`jitter_seconds` and `jitter_policy`, but `dispatch_at` equals `next_execution_time`.
+
 ## Computing `dispatch_at`
 
 ```mermaid
@@ -76,7 +80,7 @@ sequenceDiagram
     P-->>C: task row + is_due
     alt not due
         C->>P: ROLLBACK
-        C->>D: republish with remaining TTL
+        C-->>C: leave the DB timer in place (TTL republish only with DB timers off)
     else due and scheduled
         C->>P: INSERT task_executions (task_id, scheduled_for)
         alt slot already exists
@@ -96,7 +100,7 @@ sequenceDiagram
 After a result is applied, the result consumer computes the next base slot from
 the cron expression and the current run, applies the same stable offset, and
 writes either an outbox `task.scheduled` row or a direct delay publish. The
-`task.executions` unique slot index prevents two coordinators from materializing
+`task_executions` unique slot index prevents two coordinators from materializing
 the same occurrence.
 
 ```mermaid
@@ -118,7 +122,9 @@ Worker retry backoff has its own jitter (`RETRY_JITTER_MODE`):
 - `equal`: uniform `ceiling/2..ceiling`
 - `none`: deterministic ceiling
 
-The ceiling is `min(5 min, 5 s × 2^retry_count)` with the exponent capped at 20
+The ceiling is `min(5 min, 5 s × 2^n)`, where `n` is the number of retries already
+scheduled (0 for the first), so the first three ceilings are 5 s, 10 s and 20 s; the
+exponent is capped at 20
 (`_BASE_BACKOFF_MS=5000`, `_MAX_BACKOFF_MS=300000` in `worker/main.py`). This
 spreads retry storms; it does not change `dispatch_at` or the execution slot
 identity.

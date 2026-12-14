@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 992 607" width="992" height="607" role="img" aria-label="Worker process with a registration heartbeat, up to eight consumer slots, a database pool and graceful shutdown; each message is claimed, run under a lease heartbeat, and ends as a success result, a scheduled retry, or a dead letter.">
+<title>Worker process with a registration heartbeat, up to eight consumer slots, a database pool and graceful shutdown; each message is claimed, run under a lease heartbeat, and ends as a success result, a scheduled retry, or a dead letter.</title>
+<style>
+svg{--plate:#ffffff;--card:#fbfbf2;--sea:#bfe3ee;--qf:#fde4f0;--ink:#13242e;--muted:#4b5d66;--route:#d6127e;--brown:#a8551b;--band:#eef6f8}
+@media (prefers-color-scheme:dark){svg{--plate:#10232c;--card:#16313d;--sea:#1b4a5b;--qf:#45182f;--ink:#e3edf0;--muted:#9db4bc;--route:#ff5aa8;--brown:#e39a5e;--band:#132e39}}
+text{fill:var(--ink);font:13px Overpass,"Segoe UI",Helvetica,Arial,sans-serif}
+.h{font-weight:700;font-size:14px}.s{font-size:12px;fill:var(--muted)}.m{font:12px "SFMono-Regular",Menlo,Consolas,monospace}
+.k{font-weight:700;font-size:13px;fill:var(--brown)}.c{text-anchor:middle}.e{text-anchor:end}
+.lb{font-size:12px;paint-order:stroke;stroke:var(--plate);stroke-width:5px;stroke-linejoin:round}.lr{fill:var(--route);font-weight:700}
+.bg{fill:var(--plate)}
+.b{fill:var(--card);stroke:var(--ink);stroke-width:1.3}.d{fill:var(--sea);stroke:var(--ink);stroke-width:1.3}
+.q{fill:var(--qf);stroke:var(--route);stroke-width:1.4}.n{fill:none;stroke:var(--brown);stroke-width:1.4;stroke-dasharray:5 4}
+.fr{fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:2 4}.bd{fill:var(--band)}
+.l,.l0,.r,.g,.g0,.x,.ret,.rr,.rail,.lf{fill:none}.l,.l0{stroke:var(--ink);stroke-width:1.4}
+.l,.ret,.x{marker-end:url(#ai)}.r{stroke:var(--route);stroke-width:2.6;marker-end:url(#ar)}.rail{stroke:var(--route);stroke-width:3}
+.rr{stroke:var(--route);stroke-width:2.2;stroke-dasharray:6 4;marker-end:url(#ar)}
+.g,.g0{stroke:var(--brown);stroke-width:1.6;stroke-dasharray:6 4}.g{marker-end:url(#ag)}
+.ret{stroke:var(--ink);stroke-width:1.2;stroke-dasharray:5 4}.x{stroke:var(--muted);stroke-width:1.2;stroke-dasharray:3 3}
+.lf{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 5}
+</style>
+<defs>
+<marker id="ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--ink)"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--route)"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--brown)"/></marker>
+</defs>
+<rect class="bg" x="-16" y="-16" width="992" height="607" rx="14"/>
+<rect class="fr" x="10" y="14" width="290" height="548" rx="12"/>
+<text class="h" x="26" y="42">worker-N process</text><text class="s" x="26" y="60">Python · metrics :9100</text>
+<rect class="b" x="26" y="78" width="258" height="52" rx="8"/><text class="h" x="40" y="100">registration heartbeat</text><text class="s" x="40" y="119">UPSERT workers · every 20 s</text>
+<rect class="b" x="26" y="150" width="258" height="52" rx="8"/><text class="h" x="40" y="172">slot 1</text><text class="s" x="40" y="191">own connection · prefetch 1</text>
+<rect class="b" x="26" y="212" width="258" height="52" rx="8"/><text class="h" x="40" y="234">slot 2</text><text class="s" x="40" y="253">own connection · prefetch 1</text>
+<rect class="b" x="26" y="274" width="258" height="52" rx="8"/><text class="h" x="40" y="296">… up to slot 8</text><text class="s" x="40" y="315">WORKER_CONCURRENCY, default 1</text>
+<rect class="b" x="26" y="346" width="258" height="52" rx="8"/><text class="h" x="40" y="368">DB connection pool</text><text class="s" x="40" y="387">ThreadedConnectionPool</text>
+<rect class="b" x="26" y="418" width="258" height="52" rx="8"/><text class="h" x="40" y="440">command runner</text><text class="s" x="40" y="459">argv split · no shell · timeout</text>
+<rect class="b" x="26" y="490" width="258" height="52" rx="8"/><text class="h" x="40" y="512">SIGTERM</text><text class="s" x="40" y="531">stop consuming, finish in-flight</text>
+<path class="r" d="M284 176H320V40H508"/><text class="lb lr c" x="414" y="32">basic_consume</text>
+<rect class="q" x="510" y="24" width="260" height="32" rx="16"/><text class="c" x="640" y="45">message from scheduler.tasks</text>
+<path class="r" d="M640 56V78"/>
+<rect class="b" x="430" y="80" width="420" height="56" rx="8"/><text class="h c" x="640" y="103">claim the execution</text><text class="s c" x="640" y="122">pending → running · new lease_id · attempt + 1, only if due</text>
+<path class="r" d="M640 136V155"/>
+<polygon class="b" points="640,157 715,182 640,207 565,182"/><text class="c" x="640" y="187">row claimed?</text>
+<path class="l" d="M715 182H778"/><text class="lb c" x="746" y="174">no</text>
+<rect class="b" x="780" y="158" width="170" height="48" rx="8"/><text class="h" x="792" y="178">ack and skip</text><text class="s" x="792" y="196">duplicate or not due</text>
+<path class="r" d="M640 207V228"/><text class="lb" x="648" y="222">yes</text>
+<rect class="b" x="470" y="230" width="340" height="52" rx="8"/><text class="h c" x="640" y="252">start lease heartbeat</text><text class="s c" x="640" y="271">extend lease_expires_at every 20 s · lease 60 s</text>
+<path class="r" d="M640 282V302"/>
+<rect class="b" x="470" y="304" width="340" height="52" rx="8"/><text class="h c" x="640" y="326">run the command</text><text class="s c" x="640" y="345">subprocess · 300 s timeout · output capped</text>
+<path class="r" d="M640 356V376"/>
+<polygon class="b" points="640,378 725,404 640,430 555,404"/><text class="c" x="640" y="409">exit code 0?</text>
+<path class="r" d="M555 404H430V468"/><text class="lb lr c" x="492" y="396">yes</text>
+<path class="l" d="M640 430V468"/><text class="lb" x="648" y="452">no · retries left</text>
+<path class="l" d="M725 404H850V468"/><text class="lb c" x="790" y="396">no · last attempt</text>
+<rect class="q" x="330" y="470" width="200" height="90" rx="8"/><text class="h" x="342" y="492">success</text><text class="s" x="342" y="510">outbox task.result</text><text class="s" x="342" y="528">lease-guarded</text><text class="s" x="342" y="546">then ack</text>
+<rect class="b" x="545" y="470" width="190" height="90" rx="8"/><text class="h" x="557" y="492">retry</text><text class="s" x="557" y="510">execution → pending</text><text class="s" x="557" y="528">next_attempt_at · task.retry</text><text class="s" x="557" y="546">then ack</text>
+<rect class="b" x="750" y="470" width="200" height="90" rx="8"/><text class="h" x="762" y="492">last attempt</text><text class="s" x="762" y="510">outbox task.dead_letter</text><text class="s" x="762" y="528">+ task.result (failed)</text><text class="s" x="762" y="546">then ack</text>
+</svg>

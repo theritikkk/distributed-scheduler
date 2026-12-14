@@ -9,12 +9,12 @@ render in GitHub, VS Code, and most Markdown viewers.
 
 ```mermaid
 flowchart TB
-    Client[Client] --> NGINX[nginx LB<br/>:8081 optional]
+    Client[Client] --> NGINX[nginx TLS :8443<br/>every node, HA lab]
     NGINX --> HAPROXY[HAProxy<br/>:8080 per node]
     HAPROXY --> API[API Gateway<br/>Express]
     API --> PG[(PostgreSQL<br/>authoritative)]
     API --> REDIS[(Redis / Redis Cluster<br/>cache + rate limits)]
-    API --> MQ[(RabbitMQ<br/>quorum queues)]
+    API -.->|queue depth for admission| MQ[(RabbitMQ<br/>quorum queues)]
     MQ --> COORD[Coordinator]
     MQ --> WORKER[Worker pool]
     COORD --> PG
@@ -34,6 +34,8 @@ flowchart TB
 Redis carries rate-limit state and short-lived read caches, and the API replicas are
 stateless. A message can be duplicated; the database constraints and lease checks decide
 whether work actually runs.
+
+Each step is also drawn as an SVG in [assets/diagrams](../assets/diagrams/README.md).
 
 ## Documents
 

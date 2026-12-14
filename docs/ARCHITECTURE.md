@@ -2,6 +2,10 @@
 
 This document explains the core design choices in the distributed scheduler — why things are built the way they are, what trade-offs were made, and how the pieces fit together. Written for engineers and interviewers reviewing the project.
 
+The diagrams for everything below — system map, request path, coordinator loops, outbox
+routing, queues, worker, failure paths, state machines and the HA lab — are in
+[assets/diagrams](assets/diagrams/README.md).
+
 ---
 
 ## System Overview
@@ -45,7 +49,7 @@ When a task is created or rescheduled, the API computes two times: `next_executi
 
 The outbox relay converts that event into `scheduled_events` (`kind=wakeup`, `available_at=dispatch_at`) in the same transaction that marks the outbox row published. A dedicated poller selects due timers with `FOR UPDATE SKIP LOCKED`, publishes to `scheduler.due` with confirms and `mandatory=True`, and marks them published. A crash after publish but before commit can duplicate a wakeup; the dispatch path is idempotent.
 
-The coordinator consumes `scheduler.due`, locks the task row (`SELECT FOR UPDATE`), compares `dispatch_at` with the database clock, inserts exactly one `pending` `task_executions` row per `(task_id, scheduled_for)`, and publishes the full work payload to `scheduler.tasks`.
+The coordinator consumes `scheduler.due`, locks the task row (`SELECT FOR UPDATE`), compares `dispatch_at` with the database clock, inserts exactly one `pending` `task_executions` row per `(task_id, scheduled_for)`, and commits a `task.dispatch` outbox row carrying the full work payload in the same transaction. The relay publishes it to `scheduler.tasks`.
 
 ```
 Task created / rescheduled
@@ -101,7 +105,7 @@ Using a queue between coordinator and workers instead of direct calls gives:
 - **Scalability** — multiple workers consume in parallel from the same queue; adding a worker requires no code changes.
 - **Back-pressure** — the queue absorbs bursts while workers catch up at their own pace.
 
-RabbitMQ specifically was chosen for its mature AMQP support, dead-letter exchange (DLX) mechanism (used for TTL scheduling and DLQ routing), and excellent management UI for debugging.
+RabbitMQ specifically was chosen for its mature AMQP support, dead-letter exchange (DLX) mechanism (used for DLQ routing, and for TTL scheduling only in the `OUTBOX_ENABLED=false` rollback), and excellent management UI for debugging.
 
 ### Queue topology
 
@@ -169,7 +173,7 @@ PostgreSQL is the source of truth. Every state change that has a downstream Rabb
 | Producer | Event | Destination |
 |----------|-------|-------------|
 | API create/update | `task.scheduled` | `scheduled_events` (wakeup) → poller → `scheduler.due` |
-| API cancel | `task.cancelled` | cancels pending `scheduled_events`; due consumer also skips the task |
+| API update to `status: cancelled` | `task.cancelled` | cancels pending `scheduled_events`; due consumer also skips the task |
 | Due consumer | `task.dispatch` | `scheduler.tasks` |
 | Coordinator result consumer | `task.scheduled` | `scheduled_events` (wakeup) → poller → `scheduler.due` |
 | Reaper | `task.dispatch` | `scheduler.tasks` |
@@ -199,7 +203,9 @@ PostgreSQL remains authoritative; the Phase 7 features are default-off and fail 
   burst (`base × weight`). Missing/disabled rows use configured defaults, never unlimited
   access. Quotas affect admission only; the broker remains FIFO.
 - **Sharded global ingress limiter** — the global token bucket is split across
-  `GLOBAL_INGRESS_SHARDS` Redis keys (default 16) and routed by a hash of the client key,
+  `GLOBAL_INGRESS_SHARDS` Redis keys (default 16) and routed by a hash of the client key
+  (the client hash is also part of the key, so today each client gets its own budget; see
+  [internals/04](internals/04-rate-limiting.md)),
   reducing a single hot key/slot.
 - **W3C tracing** — `traceparent` rides the outbox and `scheduled_events` into the
   coordinator and worker, so one trace spans API → timer delay → execution → result.
@@ -237,7 +243,7 @@ The default Compose stack scrapes four job groups:
 - `worker-1:9100` … `worker-10:9100` — per-worker task starts, completions, acks, duration histogram, retry backoff, lease heartbeat failures/losses, DLQ count
 - `rabbitmq-exporter:9419` — queue depths and message rates per queue
 
-The worker metrics use a `worker_id` label so Grafana can break down utilization per replica. `monitoring/prometheus.ha.yml` adds Patroni (`:8008`), HAProxy (`:8404`), PgBouncer (`:9127`), Redis (`:9121`), nginx (`:9113`), and node-exporter (`:9100`) jobs. The 2026-11-12 AWS run reported 29/29 targets; the current tree adds the nginx and node-exporter targets, so the current HA job count is 11 and the historical target count is not rewritten.
+The worker metrics use a `worker_id` label so Grafana can break down utilization per replica. `monitoring/prometheus.ha.yml` adds Patroni (`:8008`), HAProxy (`:8404`), PgBouncer (`:9127`), Redis (`:9121`), nginx (`:9113`), and node-exporter (`:9100`) jobs. The 2026-11-12 AWS run reported 29/29 targets; the current tree adds the nginx and node-exporter jobs (11 HA jobs in total), and the 2026-12-12 and 2026-12-13/14 runs reported 35/35 targets up. The historical 29/29 count is not rewritten.
 
 ### Logs
 
@@ -266,11 +272,11 @@ The **60 rules** in `monitoring/prometheus/alerts.yml` cover target health, queu
 
 ## Command Execution Trade-offs
 
-Workers execute the `command` string from `command_payload` as a shell subprocess. This is flexible for demonstration but has implications:
+Workers run the `command` string from `command_payload` as a subprocess **without a shell**: the string is split on whitespace and passed to `subprocess.run` as an argument list, with a timeout (`COMMAND_TIMEOUT_SEC`, default 300 s) and captured output capped at `MAX_OUTPUT_BYTES`. Pipes, redirects, quotes, globs and `$VAR` expansion are therefore not interpreted. This is flexible for demonstration but has implications:
 
-**Pros**: easy to show end-to-end execution with any shell command, no pre-registration of task types required.
+**Pros**: easy to show end-to-end execution with any executable, no pre-registration of task types required, and no shell-injection surface from metacharacters.
 
-**Cons**: security risk if untrusted payloads are accepted. Production hardening would add an allowlist of permitted commands, sandboxing (e.g. container-per-task), and resource limits.
+**Cons**: any executable on the worker image can still be run with the container's environment and permissions, so untrusted payloads are a risk. Because whitespace splitting ignores quoting, arguments that contain spaces cannot be passed. Production hardening would add an allowlist of permitted commands (or an argument array in the payload), sandboxing (e.g. container-per-task), and resource limits.
 
 ---
 
@@ -285,11 +291,22 @@ The HA lab was built to prove the failure behavior, not to claim production read
 | Redis master loss (enforce mode) | 0 5xx; circuit opened then closed; local fallback served limits | Rate-limit state is ephemeral | Sentinel 5.95 s; proxy 6.96 s |
 | API + HAProxy node failure | 717/720 accepted; all accepted tasks completed; 3 client failures during recovery | 0 accepted tasks lost | API 48 s; HAProxy 57 s |
 
+Later runs on the same lab design:
+
+| Drill (2026-12-12 test-8, 2026-12-13/14 test-9) | Result | RPO | RTO |
+|---|---|---|---|
+| PITR restore (test-8, again after rebuild in test-9) | Base backup + archived WAL replayed into an isolated volume; test-9 recovered a marker row written after the backup | 0 for archived WAL | 7 s to promoted and queryable, both runs |
+| RabbitMQ quorum partition (test-8) | 2/3 stayed writable, 1/3 lost quorum; both majority canaries present exactly once after heal | 0 accepted messages lost | 23 s minority window |
+| Redis Sentinel master loss (test-8) | Sentinel promoted node3; old master rejoined | Rate-limit state is ephemeral | 10 s |
+| Container-level node/AZ loss (test-8) | All containers on node3 stopped; 3/3 endpoints and brokers restored | 0 | PostgreSQL 17 s, API 20 s, RabbitMQ 24 s, rejoin 47 s |
+| Redis Cluster master loss (test-9) | Cross-AZ replica promoted; API stayed healthy | Rate-limit state is ephemeral | 12 s; 9 s during the soak |
+| Whole-instance termination (test-9) | 2/3 RabbitMQ, API and etcd/Patroni survived; node rebuilt with Terraform | 0 (sync standby) | PostgreSQL 33 s, API 38 s, RabbitMQ 42 s, Redis slot owner 46 s |
+| 15-minute soak, 10 VUs, failover at minute 2 (test-9) | 22,186 requests, 0.00 % failed, 20,167 tasks submitted | n/a | p95 47.8 ms, p99 64.3 ms |
+
 The lab uses Spot instances, self-managed Patroni/etcd, and per-node nginx TLS with an
-optional Route53 multivalue DNS name, so it is not a production deployment. Test-8
-measured PITR restore, per-node TLS, Redis Sentinel, a quorum network partition, and
-container-level AZ loss; test-9 measured Redis Cluster, whole-instance termination, real
-notification delivery, and a 15-minute soak with a mid-run failover. See
+optional Route53 multivalue DNS name, so it is not a production deployment. Test-9 also
+proved alert delivery to the real PagerDuty Events API (HTTP 202) and an external HTTPS
+receiver. The lab was destroyed on 2026-12-14. See
 [HA.md](HA.md), the [failover runbook](runbooks/failover.md), the
 [drill README](../deploy/ha-lab/drills/README.md), and the
 [test-9 evidence](../screenshots/deployment/test-9/README.md).
@@ -302,7 +319,7 @@ notification delivery, and a 15-minute soak with a mid-run failover. See
 | RabbitMQ node loss | Quorum leader election keeps the queue available while a majority survives. Confirmed messages are replicated; the 2026-11-12 drill retained and drained a 200-message backlog exactly once. |
 | Redis loss | The API circuit opens and falls back to a smaller per-replica local bucket; rate-limit state resets. The 2026-11-12 enforce-mode drill produced no 5xx, and the circuit closed after Redis returned. |
 | API/HAProxy node loss | HAProxy removes a dead API backend; nginx removes a dead node after `max_fails=2`. In-flight requests can fail during the detection window. The 2026-11-12 drill accepted 717/720 requests and completed all accepted work. |
-| Worker crashes mid-execution | Lease stops heartbeating. After expiry, the reaper returns the same execution to `pending` with a new attempt; no second execution is created. The stale result, if it later arrives, is rejected by lease mismatch. |
+| Worker crashes mid-execution | Lease stops heartbeating. If RabbitMQ redelivers the unacked message first, the next worker finds the execution still `running` and acks it without running anything. After the 60 s lease expires, the reaper (every 15 s) returns the same execution to `pending` and re-dispatches it for a new attempt; no second execution is created. The stale result, if it later arrives, is rejected by lease mismatch. |
 | Broker restart | Durable queues and persistent messages preserve in-flight tasks. Future wakeups/retries are in PostgreSQL `scheduled_events`, so the timer poller and outbox relay redrain them; in quorum mode a single broker loss is tolerated. |
 | Coordinator restart | The outbox relay, timer poller, result consumer, and reaper resume from PostgreSQL. Pending timers remain scheduled; nothing depends on coordinator memory. |
 | Poison payload | Retried with exponential backoff, then isolated to DLQ after max retries. Coordinator marks execution as `failed`. |

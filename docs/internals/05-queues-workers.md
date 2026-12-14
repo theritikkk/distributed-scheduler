@@ -1,17 +1,20 @@
 # 05 — queues and workers
 
+![One run, end to end](../assets/diagrams/07-end-to-end-run.svg)
+
 ## RabbitMQ topology
 
 ```mermaid
 flowchart LR
-    API[API] -->|scheduler.due| DUE[scheduler.due]
-    API -.->|classic fallback only| DELAY[scheduler.delay]
-    API -->|scheduler.tasks| TASKS[scheduler.tasks]
-    COORD[Coordinator] -->|scheduler.due| DUE
-    COORD -->|scheduler.tasks| TASKS
-    WORK[Worker] -->|scheduler.results| RESULTS[scheduler.results]
-    WORK -->|scheduler.retry_delay classic| RETRY[scheduler.retry_delay]
-    WORK -->|DLX| DLX{{scheduler.dlx}}
+    API[API] -.->|"OUTBOX_ENABLED=false only"| DELAY[scheduler.delay]
+    DELAY -.->|TTL expiry| DUE[scheduler.due]
+    COORD[Coordinator<br/>relay + timer poller<br/>+ reconciliation] -->|wakeups| DUE
+    COORD -->|task.dispatch, retries| TASKS[scheduler.tasks]
+    COORD -->|task.result| RESULTS[scheduler.results]
+    COORD -->|task.dead_letter| DLX{{scheduler.dlx}}
+    WORK[Worker] -.->|"OUTBOX_ENABLED=false only"| RESULTS
+    WORK -.->|"OUTBOX_ENABLED=false only"| RETRY[scheduler.retry_delay]
+    WORK -->|"nack (malformed message)"| DLX
     TASKS -->|nack / delivery limit| DLX
     DLX --> DLQ[scheduler.tasks.dlq]
     DUE -->|wakeup| COORD
@@ -52,20 +55,23 @@ sequenceDiagram
     W->>W: start LeaseHeartbeat
     W->>W: execute command (subprocess, timeout)
     alt success
-        W->>P: outbox task.result (or direct publish)
-        W->>R: result message
+        W->>P: outbox task.result (lease-guarded)
         W->>Q: ACK
+        Note over P,R: the coordinator's relay publishes task.result to scheduler.results
     else retryable failure and attempt <= maxRetries
         W->>P: execution pending, next_attempt_at
         W->>P: outbox task.retry
         W->>Q: ACK
     else final failure
         W->>P: outbox task.dead_letter + task.result
-        W->>DLQ: poison message
-        W->>R: failed result
         W->>Q: ACK
+        Note over P,DLQ: the relay routes task.dead_letter to the DLQ and task.result to scheduler.results
     end
 ```
+
+With `OUTBOX_ENABLED=false` (rollback only) the worker publishes the result, retry and
+dead letter directly instead of writing outbox rows. The command string is split on
+whitespace and run with `subprocess.run` as an argument list, without a shell.
 
 Each worker slot has its own connection, channel, and prefetch of one. This
 keeps a slow command from blocking other slots and bounds unacknowledged work to

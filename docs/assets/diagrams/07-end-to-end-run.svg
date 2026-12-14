@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 982 1002" width="982" height="1002" role="img" aria-label="Sequence for one execution: the relay turns the outbox row into a timer; the timer poller publishes the wakeup; the due consumer locks the task, inserts the execution slot and writes task.dispatch; the relay publishes to scheduler.tasks; a worker claims the execution with a lease, runs the command, extends the lease and writes task.result; the relay publishes the result and the result consumer applies it if the lease matches, then schedules the next slot.">
+<title>Sequence for one execution: the relay turns the outbox row into a timer; the timer poller publishes the wakeup; the due consumer locks the task, inserts the execution slot and writes task.dispatch; the relay publishes to scheduler.tasks; a worker claims the execution with a lease, runs the command, extends the lease and writes task.result; the relay publishes the result and the result consumer applies it if the lease matches, then schedules the next slot.</title>
+<style>
+svg{--plate:#ffffff;--card:#fbfbf2;--sea:#bfe3ee;--qf:#fde4f0;--ink:#13242e;--muted:#4b5d66;--route:#d6127e;--brown:#a8551b;--band:#eef6f8}
+@media (prefers-color-scheme:dark){svg{--plate:#10232c;--card:#16313d;--sea:#1b4a5b;--qf:#45182f;--ink:#e3edf0;--muted:#9db4bc;--route:#ff5aa8;--brown:#e39a5e;--band:#132e39}}
+text{fill:var(--ink);font:13px Overpass,"Segoe UI",Helvetica,Arial,sans-serif}
+.h{font-weight:700;font-size:14px}.s{font-size:12px;fill:var(--muted)}.m{font:12px "SFMono-Regular",Menlo,Consolas,monospace}
+.k{font-weight:700;font-size:13px;fill:var(--brown)}.c{text-anchor:middle}.e{text-anchor:end}
+.lb{font-size:12px;paint-order:stroke;stroke:var(--plate);stroke-width:5px;stroke-linejoin:round}.lr{fill:var(--route);font-weight:700}
+.bg{fill:var(--plate)}
+.b{fill:var(--card);stroke:var(--ink);stroke-width:1.3}.d{fill:var(--sea);stroke:var(--ink);stroke-width:1.3}
+.q{fill:var(--qf);stroke:var(--route);stroke-width:1.4}.n{fill:none;stroke:var(--brown);stroke-width:1.4;stroke-dasharray:5 4}
+.fr{fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:2 4}.bd{fill:var(--band)}
+.l,.l0,.r,.g,.g0,.x,.ret,.rr,.rail,.lf{fill:none}.l,.l0{stroke:var(--ink);stroke-width:1.4}
+.l,.ret,.x{marker-end:url(#ai)}.r{stroke:var(--route);stroke-width:2.6;marker-end:url(#ar)}.rail{stroke:var(--route);stroke-width:3}
+.rr{stroke:var(--route);stroke-width:2.2;stroke-dasharray:6 4;marker-end:url(#ar)}
+.g,.g0{stroke:var(--brown);stroke-width:1.6;stroke-dasharray:6 4}.g{marker-end:url(#ag)}
+.ret{stroke:var(--ink);stroke-width:1.2;stroke-dasharray:5 4}.x{stroke:var(--muted);stroke-width:1.2;stroke-dasharray:3 3}
+.lf{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 5}
+</style>
+<defs>
+<marker id="ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--ink)"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--route)"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--brown)"/></marker>
+</defs>
+<rect class="bg" x="-16" y="-16" width="982" height="1002" rx="14"/>
+<rect class="q" x="15" y="14" width="170" height="38" rx="10"/><text class="h c" x="100" y="38">RabbitMQ</text>
+<rect class="b" x="255" y="14" width="170" height="38" rx="8"/><text class="h c" x="340" y="38">Coordinator</text>
+<rect class="d" x="525" y="14" width="170" height="38" rx="8"/><text class="h c" x="610" y="38">PostgreSQL</text>
+<rect class="b" x="765" y="14" width="170" height="38" rx="8"/><text class="h c" x="850" y="38">Worker</text>
+<rect class="bd" x="0" y="66" width="950" height="24"/><text class="k" x="12" y="83">1 · Outbox relay turns the outbox row into a timer</text>
+<rect class="bd" x="0" y="162" width="950" height="24"/><text class="k" x="12" y="179">2 · Timer poller publishes the wakeup (every 1 s)</text>
+<rect class="bd" x="0" y="290" width="950" height="24"/><text class="k" x="12" y="307">3 · Due consumer creates the execution</text>
+<rect class="bd" x="0" y="482" width="950" height="24"/><text class="k" x="12" y="499">4 · Outbox relay hands it to the workers</text>
+<rect class="bd" x="0" y="546" width="950" height="24"/><text class="k" x="12" y="563">5 · A worker slot runs the command</text>
+<rect class="bd" x="0" y="778" width="950" height="24"/><text class="k" x="12" y="795">6 · Result consumer applies the result</text>
+<path class="lf" d="M100 52V66M100 90V162M100 186V290M100 314V482M100 506V546M100 570V778M100 802V935M340 52V66M340 90V162M340 186V290M340 314V482M340 506V546M340 570V778M340 802V935M610 52V66M610 90V162M610 186V290M610 314V482M610 506V546M610 570V778M610 802V935M850 52V66M850 90V162M850 186V290M850 314V482M850 506V546M850 570V778M850 802V935"/>
+<path class="r" d="M340 112H608"/><text class="lb lr c" x="475" y="104">claim outbox · INSERT scheduled_events</text>
+<path class="l" d="M340 144H608"/><text class="lb c" x="475" y="136">mark outbox published</text>
+<path class="l" d="M340 208H608"/><text class="lb c" x="475" y="200">claim due timers · SKIP LOCKED</text>
+<path class="r" d="M340 240H102"/><text class="lb lr c" x="220" y="232">publish → scheduler.due</text>
+<path class="l" d="M340 272H608"/><text class="lb c" x="475" y="264">mark timer published</text>
+<path class="r" d="M100 336H338"/><text class="lb lr c" x="220" y="328">basic_get · scheduler.due</text>
+<path class="l" d="M340 368H608"/><text class="lb c" x="475" y="360">lock task FOR UPDATE · due yet?</text>
+<path class="l" d="M340 400H608"/><text class="lb c" x="475" y="392">INSERT slot · ON CONFLICT DO NOTHING</text>
+<path class="r" d="M340 432H608"/><text class="lb lr c" x="475" y="424">outbox task.dispatch · COMMIT</text>
+<path class="ret" d="M340 464H102"/><text class="lb c" x="220" y="456">ack</text>
+<path class="r" d="M340 528H102"/><text class="lb lr c" x="220" y="520">publish → scheduler.tasks</text>
+<path class="r" d="M100 592H848"/><text class="lb lr c" x="730" y="584">deliver · prefetch 1</text>
+<path class="l" d="M850 624H612"/><text class="lb c" x="730" y="616">claim · lease_id · attempt + 1</text>
+<rect class="b" x="740" y="640" width="200" height="26" rx="6"/><text x="752" y="657" style="font-size:12px">run command · up to 300 s</text>
+<path class="g" d="M850 696H612"/><text class="lb c" x="730" y="688">extend lease · every 20 s</text>
+<path class="r" d="M850 728H612"/><text class="lb lr c" x="730" y="720">outbox task.result · lease-guarded</text>
+<path class="ret" d="M850 760H102"/><text class="lb c" x="730" y="752">ack</text>
+<path class="r" d="M340 824H102"/><text class="lb lr c" x="220" y="816">publish → scheduler.results</text>
+<path class="r" d="M100 856H338"/><text class="lb lr c" x="220" y="848">basic_get · scheduler.results</text>
+<path class="r" d="M340 888H608"/><text class="lb lr c" x="475" y="880">UPDATE … WHERE lease_id matches</text>
+<path class="l" d="M340 920H608"/><text class="lb c" x="475" y="912">next slot + outbox task.scheduled</text>
+<text class="s c" x="475" y="956">for a recurring task, the new task.scheduled row starts again at step 1</text>
+</svg>

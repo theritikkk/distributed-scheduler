@@ -190,9 +190,11 @@ config validation errors.
 
 Verify:
 
-- `GLOBAL_INGRESS_SHARDS=1` restores the old single-key behavior.
-- With 16 shards, the aggregate burst is still `GLOBAL_INGRESS_BURST`; only the
-  per-key capacity is divided. Do not multiply the total by the shard count.
+- Each shard bucket holds `GLOBAL_INGRESS_BURST / shards` tokens. The Redis key also
+  contains the client-IP hash, so every client gets its own shard bucket: one client is
+  capped near `GLOBAL_INGRESS_RPS / shards`, and the total across clients is not capped
+  (see [internals/04](../internals/04-rate-limiting.md)). `GLOBAL_INGRESS_SHARDS=1`
+  gives each client the full `GLOBAL_INGRESS_RPS`; it is not a single shared key.
 - Redis Cluster: the shard suffix keeps keys spread; no hash tag is required
   because each call touches one key.
 
@@ -351,7 +353,7 @@ All rollbacks are flag-first; no schema rollback is required.
 | Idempotency cache | `IDEMPOTENCY_CACHE_ENABLED=false` | durable keys still enforce replay |
 | Tenant quotas | `TENANT_QUOTAS_ENABLED=false` | static per-user limiter resumes if `RATE_LIMIT_ENABLED=true` |
 | Quota enforcement only | `RATE_LIMIT_MODE=observe` | records decisions without 429 |
-| Sharded limiter | `GLOBAL_INGRESS_SHARDS=1` | restores single-key behavior |
+| Sharded limiter | `GLOBAL_INGRESS_SHARDS=1` | one bucket per client IP instead of one per client per shard (still per client; see internals/04) |
 | Tracing | `OTEL_ENABLED=false` | no-op fallback; no request impact |
 | Archival | `ARCHIVE_ENABLED=false` | live tables resume growing; no data loss |
 

@@ -17,7 +17,7 @@ discussed for the scheduler.
 2. **Jitter smooths; admission control protects.** Jitter alone does not prevent overload.
 3. **Never fail open into Postgres.** If Redis is unavailable, use a smaller local budget
    and shed load; do not let the database become the rate limiter.
-4. **At-least-once delivery plus idempotent state transitions.** Arbitrary shell commands
+4. **At-least-once delivery plus idempotent state transitions.** Arbitrary commands
    cannot be exactly-once; task state can be.
 5. **Additive migrations, feature flags, observe mode first.** Every change must be
    deployable and rollback-safe without a maintenance window.
@@ -52,8 +52,8 @@ The three-node PostgreSQL/RabbitMQ/Redis lab in `deploy/ha-lab/` passed the v1.4
 failover drills. v1.5.0 then added Redis Cluster support, quorum TTL/delivery limits,
 PgBouncer transaction pooling, a PITR design and local restore drill, an nginx load
 balancer, and HA metrics/alerts. A 2026-11-12 v1.6.0 re-validation exercised PgBouncer,
-nginx, quorum-queue leader loss, and HA metrics/alerts in AWS. The uncommitted
-2026-12-11 hardening pass adds per-node TLS, S3-backed WAL-G PITR, optional Route53 DNS,
+nginx, quorum-queue leader loss, and HA metrics/alerts in AWS. The
+2026-12-11 hardening pass (commit `884eafd`) adds per-node TLS, S3-backed WAL-G PITR, optional Route53 DNS,
 pager routing, scoped AWS access, and AWS drill scripts; the 2026-12-12 AWS run measured
 PITR restore, per-node TLS, Redis Sentinel, a quorum partition, and container-level AZ
 loss. The 2026-12-13 test-9 run measured Redis Cluster, whole-instance termination, real

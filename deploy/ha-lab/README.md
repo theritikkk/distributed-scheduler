@@ -254,8 +254,9 @@ too; keep them out of commits.
   refresh. The restore drill passed on 2026-12-12 (latest base backup replayed and
   promoted in 7 s) and was revalidated on 2026-12-14 after a rebuild with a fresh
   prefix; the restored instance recovered a marker row from archived WAL.
-  `terraform destroy` deletes the data volumes, so the bucket is the only copy after
-  destroy.
+  `terraform destroy` deletes the data volumes and, with the lab default
+  `backup_force_destroy=true`, the PITR bucket too; set it to `false` if the backups
+  must outlive the lab. The lab and both buckets were destroyed on 2026-12-14.
 - HAProxy, Patroni, PgBouncer, Redis, nginx, and node-exporter are scrape targets with
   HA alert rules. Alert delivery was proven to the real PagerDuty Events API (HTTP 202)
   and to an external HTTPS webhook receiver on 2026-12-13. The lab has no PagerDuty

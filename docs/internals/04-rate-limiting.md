@@ -7,21 +7,37 @@ the limit is global across replicas.
 
 ```mermaid
 flowchart TD
-    Req[Request] --> Auth[authenticate]
-    Auth --> Ingress[ingressRateLimit<br/>global:ingress]
-    Ingress --> Login{login route?}
-    Login -->|yes| LoginLimit[loginRateLimit<br/>login]
-    Login -->|no| TaskLimit[taskCreationRateLimit<br/>user:tasks]
-    LoginLimit --> Admission[admissionMiddleware]
-    TaskLimit --> Admission
-    Admission --> Handler[route handler]
+    Req["Request to /api/*"] --> Ingress["ingressRateLimit<br/>global:ingress"]
+    Ingress --> Route{route}
+    Route -->|POST /auth/login| LoginVal[validate body]
+    LoginVal --> LoginLimit["loginRateLimit<br/>login"]
+    LoginLimit --> LoginHandler[bcrypt compare + sign JWT]
+    Route -->|"/tasks/*"| Auth[authenticate JWT]
+    Auth --> Create{POST /tasks?}
+    Create -->|yes| TaskVal[validate body]
+    TaskVal --> TaskLimit["taskCreationRateLimit<br/>user:tasks or tenant:tasks"]
+    TaskLimit --> Admission[admissionMiddleware]
+    Admission --> Handler[create handler]
+    Create -->|no| Other[read, update and delete handlers]
 ```
+
+The ingress limit is mounted in `app.ts` before the routers, so it runs before
+authentication and also covers login and registration. The per-user (or per-tenant)
+task limit and admission control run only on task creation, after authentication and
+body validation.
 
 | Scope | Key | Default |
 | --- | --- | --- |
-| `global:ingress` | `rl:global:ingress` | 2,000 rps, burst 4,000 |
+| `global:ingress` | `rl:global:ingress:<ip-hash>:shard:<n>` | 2,000 rps, burst 4,000, split across 16 shards |
 | `login` | `rl:login:<ip-hash>:<email-hash>` | 5/min, burst 2 |
 | `user:tasks` | `rl:user:<user-id>:tasks` | 60/min, burst 10 |
+| `tenant:tasks` (with `TENANT_QUOTAS_ENABLED=true`) | `rl:tenant:<user-id>:tasks` | tenant row, else 60/min, burst 10 |
+
+**Known gap in the ingress key.** The client-IP hash is part of the Redis key, so each
+client address gets its own set of shard buckets, each holding `burst / shards` tokens
+and refilling at `rps / shards`. With the defaults that bounds a single client at about
+125 rps (burst 250); it does not bound the sum across many clients at 2,000 rps. See
+[09](09-cache-quotas-tracing-archival.md#sharded-global-ingress-limiter).
 
 Hashes are the first 32 hex characters of SHA-256. They keep raw IPs and emails
 out of Redis keys.
@@ -97,7 +113,7 @@ On timeout or connection failure:
 
 1. The circuit breaker records a failure.
 2. The request is served by a local token bucket.
-3. `rate_limit_fallback_active{scope=...}` is set to 1.
+3. `scheduler_ratelimit_fallback_active{scope=...}` is set to 1.
 4. After the cooldown, one half-open probe goes to Redis.
 
 The fallback bucket is conservative:
@@ -122,11 +138,12 @@ the shared bucket resumes.
 
 ## Metrics
 
-- `rate_limit_allowed_total{scope,source}`
-- `rate_limit_denied_total{scope,source,reason}`
-- `rate_limit_redis_errors_total{reason}`
-- `rate_limit_fallback_active{scope}`
-- `rate_limit_circuit_state{state}`
-- `rate_limit_latency_seconds{scope,source}`
+- `scheduler_ratelimit_allowed_total{scope,source}`
+- `scheduler_ratelimit_denied_total{scope,source,reason}`
+- `scheduler_ratelimit_redis_errors_total{reason}`
+- `scheduler_ratelimit_fallback_active{scope}`
+- `scheduler_ratelimit_circuit_state{state}`
+- `scheduler_ratelimit_latency_seconds{scope,source}`
+- `scheduler_ratelimit_shards{scope}`
 
 `source="redis"` versus `source="local"` tells you which path served the request.

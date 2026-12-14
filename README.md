@@ -28,9 +28,14 @@ A fault-tolerant, distributed cron-as-a-service that schedules one-time and recu
 
 ## Architecture
 
-![Architecture](docs/assets/architecture.png)
+![System map](docs/assets/diagrams/01-system-map.svg)
 
-*Final v1.6.0 architecture. Phase 7 detail: [optional scaling plane](docs/assets/phase7-scaling.png).*
+*System map of the default Compose stack; the magenta line is one task's path. Twelve more
+diagrams — gateway pipeline, create-task transaction, coordinator loops, outbox routing,
+queues, one run end to end, worker, failure paths, state machines, duplicate guards,
+backpressure and the HA lab — are in [docs/assets/diagrams](docs/assets/diagrams/README.md).
+The earlier v1.6.0 overview ([architecture.png](docs/assets/architecture.png)) and the
+[Phase 7 scaling plane](docs/assets/phase7-scaling.png) are kept as historical images.*
 
 ```
                     ┌─────────────────────────────────────────────────────────┐
@@ -58,7 +63,7 @@ A fault-tolerant, distributed cron-as-a-service that schedules one-time and recu
                     │  · Register + heartbeat in DB                            │
                     │  · Atomic claim + execution lease + attempt history      │
                     │  · Durable retry via outbox → scheduled_events           │
-                    │  · Publish lease-guarded result to scheduler.results     │
+                    │  · Lease-guarded result → outbox → scheduler.results     │
                     └──────────────────────────────────────────────────────────┘
 ```
 
@@ -70,7 +75,7 @@ The API also talks to Redis for optional shared rate-limit buckets and Phase 7 r
 
 **Base schedule separate from dispatch time** — `next_execution_time` is the durable, user-visible cron slot (or the requested one-time time). `dispatch_at` is the actual wakeup time and may include a stable per-task offset. `(task_id, scheduled_for)` uniquely identifies one execution slot, so duplicate wakeups cannot insert a second execution.
 
-**Stable, opt-in jitter** — recurring tasks default to `jitter_seconds = 0`, preserving exact cron behavior. Clients can opt into a bounded stable offset; one-time tasks remain exact unless they explicitly request jitter. The master switch `SCHEDULER_JITTER_ENABLED` can disable all offsets for rollback.
+**Stable, opt-in jitter** — recurring tasks default to `jitter_seconds = 0`, preserving exact cron behavior. Clients can opt into a bounded stable offset; one-time tasks remain exact unless they explicitly request jitter. Offsets are applied only when the master switch `SCHEDULER_JITTER_ENABLED=true`; it defaults to `false`, in which case the requested `jitter_seconds` is stored but `dispatch_at` equals the base time. Turning it off is also the rollback.
 
 **Slow reconciliation as a safety net** — a background poller (default every 120s, randomized by ±20%) scans PostgreSQL for any `scheduled` tasks with `dispatch_at <= NOW()`, catching anything missed due to broker restarts, timer-poller lag, or rollback edge cases.
 
@@ -78,13 +83,13 @@ The API also talks to Redis for optional shared rate-limit buckets and Phase 7 r
 
 **Leases and attempt history** — the coordinator creates executions as `pending`; a worker atomically claims one, obtains a lease, and heartbeats while the command runs. Results must match the current `lease_id`, so a stale worker cannot overwrite a newer attempt. Every claim is recorded in `task_execution_attempts`, and the reaper recovers expired leases or lost dispatches by re-publishing the same execution for another attempt.
 
-**Idempotent result handling** — result updates require the matching execution lease and only apply when `completed_at IS NULL`, so duplicate deliveries and stale results do not double-advance task state. Delivery is at-least-once; shell command side effects themselves are not guaranteed exactly-once.
+**Idempotent result handling** — result updates require the matching execution lease and only apply when `completed_at IS NULL`, so duplicate deliveries and stale results do not double-advance task state. Delivery is at-least-once; command side effects themselves are not guaranteed exactly-once.
 
 **Jittered retry backoff with DLQ** — failed tasks set `next_attempt_at` and commit a `task.retry` outbox event with an exponential ceiling (base 5s, max 5min) plus full jitter. The relay materializes it into `scheduled_events`; the poller republishes the stored worker message when due. `RETRY_JITTER_MODE=full|equal|none` controls the spread. After the initial attempt plus `TASK_MAX_RETRIES` retries, the message routes to `scheduler.tasks.dlq` for inspection.
 
 **Layered overload protection** — the API can enforce global, login, and per-user token buckets in Redis with a smaller local fallback and a circuit breaker. Admission control rejects task creation with 503/429 when the DB pool or task queue is saturated. The coordinator samples queue depth and DB utilization with hysteresis and can pause due/result/outbox/reconciliation consumers in `enforce` mode while keeping heartbeats alive. Both features default to off/observe and are one env change away from rollback.
 
-**Opt-in Phase 7 accelerators** — PostgreSQL remains authoritative; every feature below is default-off and fails open. Short-TTL Redis caches serve task reads and execution pages (update/delete invalidate the task key and bump a per-task generation), and completed `Idempotency-Key` responses are cached with their request hash while the durable `idempotency_keys` row stays authoritative. Weighted `tenant_quotas` rows multiply a tenant's base task rate and burst, but only for admission; broker dispatch stays FIFO. The global ingress bucket is split across `GLOBAL_INGRESS_SHARDS` Redis keys (default 16), with the total burst divided across them. W3C `traceparent` headers ride the outbox and `scheduled_events` into the coordinator and worker, so one trace spans API → timer delay → execution → result. Terminal execution/attempt/outbox history is copied to archive tables in bounded transactions; pending/running work and pending timers are never selected. Archival is used instead of time-partitioning `task_executions` because the unique `(task_id, scheduled_for)` and active-execution indexes cannot be preserved unchanged under a new partition key.
+**Opt-in Phase 7 accelerators** — PostgreSQL remains authoritative; every feature below is default-off and fails open. Short-TTL Redis caches serve task reads and execution pages (update/delete invalidate the task key and bump a per-task generation), and completed `Idempotency-Key` responses are cached with their request hash while the durable `idempotency_keys` row stays authoritative. Weighted `tenant_quotas` rows multiply a tenant's base task rate and burst, but only for admission; broker dispatch stays FIFO. The ingress bucket is split across `GLOBAL_INGRESS_SHARDS` Redis keys (default 16), with the total burst divided across them; because the client-IP hash is also part of each key, it currently caps each client rather than the total ([internals/04](docs/internals/04-rate-limiting.md)). W3C `traceparent` headers ride the outbox and `scheduled_events` into the coordinator and worker, so one trace spans API → timer delay → execution → result. Terminal execution/attempt/outbox history is copied to archive tables in bounded transactions; pending/running work and pending timers are never selected. Archival is used instead of time-partitioning `task_executions` because the unique `(task_id, scheduled_for)` and active-execution indexes cannot be preserved unchanged under a new partition key.
 
 ---
 
@@ -108,11 +113,11 @@ The API also talks to Redis for optional shared rate-limit buckets and Phase 7 r
 
 ## Data Flow
 
-1. **Task creation**: Client → API (JWT) → server computes `next_execution_time` (cron) and `dispatch_at` (base + stable jitter) → writes the task and a `task.scheduled` outbox row in one PostgreSQL transaction.
+1. **Task creation**: Client → API (JWT) → server computes `next_execution_time` (cron) and `dispatch_at` (base, plus the stable offset when jitter is enabled) → writes the task and a `task.scheduled` outbox row in one PostgreSQL transaction.
 2. **Timer materialization**: The outbox relay converts the event into a `scheduled_events` row (`kind=wakeup`, `available_at=dispatch_at`) in the same transaction that marks the outbox row published. No per-message TTL is used.
 3. **Due publish**: The scheduled-event poller publishes due rows to `scheduler.due` with publisher confirms and marks them published. A crash can duplicate a wakeup; the dispatch path is idempotent.
-4. **Dispatch**: Coordinator consumes `scheduler.due` → locks task row → checks `dispatch_at` against database `NOW()` → inserts one `pending` `task_executions` row per `(task_id, scheduled_for)` → publishes to `scheduler.tasks`.
-5. **Execution**: Worker consumes `scheduler.tasks` → atomically claims the pending execution with a lease and attempt row → heartbeats the lease → runs shell command → on success writes a lease-guarded result outbox event → on failure schedules a DB-backed retry (or final failure/DLQ after max retries).
+4. **Dispatch**: Coordinator consumes `scheduler.due` → locks task row → checks `dispatch_at` against database `NOW()` → inserts one `pending` `task_executions` row per `(task_id, scheduled_for)` → commits a `task.dispatch` outbox row in the same transaction; the relay publishes it to `scheduler.tasks`.
+5. **Execution**: Worker consumes `scheduler.tasks` → atomically claims the pending execution with a lease and attempt row → heartbeats the lease → runs the command (split into arguments, no shell) → on success writes a lease-guarded result outbox event → on failure schedules a DB-backed retry (or final failure/DLQ after max retries).
 6. **Result**: Coordinator consumes `scheduler.results` → applies the result only if the lease still matches → closes the attempt → for recurring tasks advances from `scheduled_for` (skipping missed slots) → updates `next_execution_time` and `dispatch_at` plus the next outbox event.
 7. **Recovery**: The coordinator reaper runs every 15s, re-publishes stale pending executions, and returns expired running leases to `pending` (or fails them after max attempts) without creating a second execution. Reconciliation is the final safety net for missed wakeups.
 
@@ -273,7 +278,7 @@ docker compose up -d --build
 
 ```bash
 docker compose ps                        # all containers should show Up
-curl http://localhost:3000/health        # {"status":"ok","service":"api-gateway"}
+curl http://localhost:3000/health        # {"status":"ok","service":"api-gateway","version":"dev"}
 ```
 
 ### Service endpoints
@@ -291,12 +296,14 @@ curl http://localhost:3000/health        # {"status":"ok","service":"api-gateway
 # Register
 curl -s -X POST http://localhost:3000/api/v1/auth/register \
   -H "Content-Type: application/json" \
-  -d '{"email":"you@example.com","password":"passw0rd123"}' | jq
+  -d '{"email":"you@example.com","password":"Passw0rd!23"}' | jq
+# Passwords need 8+ characters with a digit, a lowercase and an uppercase letter,
+# and one of ! @ $ % & *
 
 # Login — capture token
 TOKEN=$(curl -s -X POST http://localhost:3000/api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"you@example.com","password":"passw0rd123"}' | jq -r '.token')
+  -d '{"email":"you@example.com","password":"Passw0rd!23"}' | jq -r '.token')
 
 # One-time task
 curl -s -X POST http://localhost:3000/api/v1/tasks \
@@ -311,6 +318,7 @@ curl -s -X POST http://localhost:3000/api/v1/tasks \
 
 # Recurring task (every minute), with a stable 10s jitter window
 # next_execution_time is computed from the cron expression by the API.
+# The offset is applied only when SCHEDULER_JITTER_ENABLED=true (default false).
 curl -s -X POST http://localhost:3000/api/v1/tasks \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
@@ -355,12 +363,15 @@ Copy `.env.example` to `.env`. Change every password and `JWT_SECRET` before dep
 | `DB_POOL_MAX` | API gateway PostgreSQL pool size (default `20`) |
 | `DB_IDLE_TIMEOUT_MS` | API gateway idle connection timeout (default `30000`) |
 | `DB_CONNECTION_TIMEOUT_MS` | API gateway connection timeout (default `2000`) |
-| `RATE_LIMIT_WINDOW_MS` | Legacy API rate-limit window retained for compatibility (default `900000`) |
-| `RATE_LIMIT_MAX` | Legacy API request limit retained for compatibility (default `10000`) |
+| `RATE_LIMIT_WINDOW_MS` | Setting from the removed in-process limiter; still parsed, not enforced (default `900000`) |
+| `RATE_LIMIT_MAX` | Setting from the removed in-process limiter; still parsed, not enforced (default `10000`) |
 | `RATE_LIMIT_ENABLED` | Enable Redis-backed layered rate limiting (default `false`) |
 | `RATE_LIMIT_MODE` | `observe` (headers/metrics only) or `enforce` (`429` on limit) (default `observe`) |
 | `REDIS_URL` | Redis URL used by the shared rate limiter (for example `redis://redis:6379/0`) |
-| `GLOBAL_INGRESS_RPS` / `GLOBAL_INGRESS_BURST` | Global API ingress token bucket (defaults `2000`/`4000`) |
+| `REDIS_CLUSTER_NODES` | Comma-separated Redis Cluster seed list; when set, `REDIS_URL` is ignored |
+| `RATE_LIMIT_REDIS_TIMEOUT_MS` / `LOCAL_FALLBACK_RPS` | Redis call timeout before the local bucket answers, and the per-replica fallback rate (defaults `50`/`20`) |
+| `RATE_LIMIT_FAILURE_THRESHOLD` / `RATE_LIMIT_FAILURE_WINDOW_MS` / `RATE_LIMIT_OPEN_MS` | Circuit breaker: Redis failures within the window before it opens, and how long it stays open (defaults `5`/`10000`/`30000`) |
+| `GLOBAL_INGRESS_RPS` / `GLOBAL_INGRESS_BURST` | API ingress token bucket (defaults `2000`/`4000`), divided across the shards; currently applied per client IP, see [internals/04](docs/internals/04-rate-limiting.md) |
 | `RATE_LIMIT_LOGIN_PER_MIN` / `RATE_LIMIT_LOGIN_BURST` | Login limit before bcrypt (defaults `5`/`2`) |
 | `RATE_LIMIT_USER_TASKS_PER_MIN` / `RATE_LIMIT_USER_TASKS_BURST` | Per-user task creation budget (defaults `60`/`10`) |
 | `GLOBAL_INGRESS_SHARDS` | Redis keys the global ingress bucket is split across; `1` disables sharding (default `16`) |
@@ -381,10 +392,15 @@ Copy `.env.example` to `.env`. Change every password and `JWT_SECRET` before dep
 | `BACKPRESSURE_MODE` | Coordinator `observe` or `enforce` mode (default `observe`) |
 | `BACKPRESSURE_TASKS_HIGH` / `BACKPRESSURE_TASKS_LOW` | Task queue pause/resume watermarks (defaults `5000`/`1000`) |
 | `BACKPRESSURE_RESULTS_HIGH` / `BACKPRESSURE_RESULTS_LOW` | Result queue pause/resume watermarks (defaults `2000`/`500`) |
+| `BACKPRESSURE_DUE_HIGH` | `scheduler.due` depth above which reconciliation stops nudging (default `10000`) |
+| `BACKPRESSURE_POLL_SEC` / `BACKPRESSURE_HIGH_CONSECUTIVE` / `BACKPRESSURE_LOW_CONSECUTIVE` | Sampling interval and the consecutive high/low samples needed to pause/resume (defaults `1.0`/`2`/`3`) |
+| `BACKPRESSURE_STALE_PAUSE_SEC` | Seconds without a fresh signal before the state becomes `unknown` (default `15`) |
 | `DB_POOL_MAX` / `DB_POOL_RESUME_WATERMARK` | Shared DB gate limit and coordinator resume watermark |
 | `DISPATCH_RATE_PER_SEC` / `DISPATCH_BURST` | Local coordinator dispatch token bucket (defaults `200`/`20`) |
 | `RECONCILE_BATCH` / `RECONCILE_PACE_SEC` | Reconciliation batch size and pacing |
 | `OUTBOX_ENABLED` | Commit events transactionally and let the relay publish them (default `true`; `false` is the direct-confirm rollback) |
+| `OUTBOX_POLL_INTERVAL_SEC` / `OUTBOX_BATCH_SIZE` / `OUTBOX_MAX_ATTEMPTS` | Relay poll interval, rows per pass, and attempts before a row is marked `failed` (defaults `1`/`100`/`10`) |
+| `DB_STATEMENT_TIMEOUT_MS` / `DB_LOCK_TIMEOUT_MS` | Coordinator per-session statement and lock timeouts (defaults `5000`/`2000`) |
 | `SCHEDULED_EVENTS_ENABLED` | Materialize wakeups/retries in PostgreSQL instead of TTL queues (default `true`) |
 | `SCHEDULED_EVENT_POLL_INTERVAL_SEC` / `SCHEDULED_EVENT_BATCH_SIZE` | Due-timer poll interval and batch size |
 | `SCHEDULED_EVENT_MAX_ATTEMPTS` / `SCHEDULED_EVENT_BACKOFF_*` | Due-timer publish retry policy |
@@ -409,10 +425,12 @@ Copy `.env.example` to `.env`. Change every password and `JWT_SECRET` before dep
 | `RETRY_JITTER_MODE` | Worker retry spread: `full`, `equal`, or `none` (default `full`) |
 | `SCHEDULER_RECONCILE_INTERVAL_SEC` | Coordinator reconciliation interval in seconds (default `120`) |
 | `RECONCILE_INTERVAL_JITTER_RATIO` | Reconciliation interval jitter, `0.0`–`0.5` (default `0.2`) |
-| `SCHEDULER_JITTER_ENABLED` | Master switch for task dispatch jitter (default `false`) |
+| `SCHEDULER_JITTER_ENABLED` | Master switch for dispatch jitter; while `false` (default) `dispatch_at` equals the base time |
 | `DEFAULT_RECURRING_JITTER_SEC` | Default recurring jitter when client omits it (default `0`) |
 | `MAX_JITTER_SEC` | Maximum accepted API jitter, schema permits up to `3600` (default `300`) |
 | `COORDINATOR_ID` | Optional coordinator metric identity; defaults to `hostname:pid` |
+
+The complete list, with every default, is in [`.env.example`](.env.example).
 
 ---
 
@@ -434,8 +452,8 @@ All task endpoints require `Authorization: Bearer <token>`. Full spec: [docs/ope
 | `GET` | `/api/v1/tasks` | List tasks (`?page=1&limit=20`) |
 | `POST` | `/api/v1/tasks` | Create a task |
 | `GET` | `/api/v1/tasks/:id` | Get a single task |
-| `PUT` | `/api/v1/tasks/:id` | Update a task |
-| `DELETE` | `/api/v1/tasks/:id` | Delete a task |
+| `PUT` | `/api/v1/tasks/:id` | Update a task; `"status": "cancelled"` cancels it and its pending timers |
+| `DELETE` | `/api/v1/tasks/:id` | Delete a task with its executions and attempts (writes no cancel event; a pending timer is skipped when it fires) |
 | `GET` | `/api/v1/tasks/:id/executions` | Execution history |
 | `GET` | `/api/v1/tasks/:id/executions/:executionId/attempts` | Per-attempt worker history |
 
@@ -443,7 +461,7 @@ All task endpoints require `Authorization: Bearer <token>`. Full spec: [docs/ope
 Repeating the same key and request body returns the stored `201` response with
 `Idempotent-Replayed: true`; reusing the key with a different body returns `409`.
 
-`command_payload` runs the `command` field as a shell command on the worker:
+`command_payload.command` is split on whitespace and run directly on the worker, **without a shell**, so pipes, redirects, quotes, globs and `$VAR` expansion are not interpreted:
 
 ```json
 { "command": "echo hello world" }
@@ -533,9 +551,9 @@ because they describe that run, not the current tree.
 | `DLQMessagesPresent` | critical | Any message in DLQ for 1 min |
 | `WorkerConsumerDown` | critical | Zero workers connected for 2 min |
 | `RabbitMQQueueConsumersMissing` | critical | `scheduler.tasks` has zero broker consumers for 5 min; the due/result pull loops use the heartbeat alert instead |
-| `WorkerAckRateZero` | warning | Workers up but no acks in 5 min |
+| `WorkerAckRateZero` | warning | Workers connected and tasks queued, but no acks over 5 min (held 3 min) |
 | `HighTaskRetryRate` | warning | Retry rate > 0.5/s for 10 min |
-| `DLQGrowthRate` | warning | New DLQ messages over 5 min |
+| `DLQGrowthRate` | warning | New DLQ messages over 10 min (held 5 min) |
 | `TaskScheduleLagHigh` | warning | p95 schedule lag > 10 min for 10 min |
 | `TaskSlotConflicts` | warning | Any unique-slot conflict over 10 min |
 | `ExecutionLeaseReapRateHigh` | warning | More than 5 lease recoveries in 15 min |
@@ -548,7 +566,7 @@ because they describe that run, not the current tree.
 | `CoordinatorBackpressurePaused` | warning | Coordinator paused for 10 min |
 | `CoordinatorBackpressureUnknown` | critical | Backpressure signals stale for 5 min |
 | `CoordinatorConsumerReconnects` | warning | More than 3 consumer reconnects in 10 min |
-| `CoordinatorConsumerLoopStalled` | critical | The due/result `basic_get()` pull loop has not iterated for 2 min |
+| `CoordinatorConsumerLoopStalled` | critical | A due/result `basic_get()` pull loop has not iterated for over 60 s (held 2 min) |
 | `DueQueueBacklogHigh` | warning | `scheduler.due` depth > 500 for 5 min |
 | `CacheErrorRateHigh` | warning | Cache errors > 0.1/s for 10 min; the API fails open to PostgreSQL |
 | `CacheHitRatioLow` | warning | Hit ratio < 20% with meaningful traffic for 15 min |
@@ -605,8 +623,8 @@ Panels: Active Workers · Queue Depth · DLQ Depth · RabbitMQ Connections · Wo
 
 The default Compose stack is intentionally single-node. A self-managed three-node lab
 (`deploy/ha-lab/`) provisions etcd + Patroni PostgreSQL 16.6, a 3-node RabbitMQ cluster
-with quorum queues, Redis master/replica with three Sentinels, per-node HAProxy, and
-per-node PgBouncer. The v1.6.0 code was re-validated there on 2026-11-12: PostgreSQL
+with quorum queues, Redis Sentinel (master/replica with three Sentinels) or a six-node
+Redis Cluster, per-node HAProxy, per-node PgBouncer, and nginx TLS on every node. The v1.6.0 code was re-validated there on 2026-11-12: PostgreSQL
 primary loss completed 720/720 tasks with RPO 0 and a 1 s promotion, RabbitMQ
 queue-leader loss retained a 200-message backlog and completed it exactly once, Redis
 master loss produced 0 5xx with a 6.96 s proxy follow, and an API/HAProxy node drill
@@ -623,10 +641,14 @@ Alertmanager routing, and a scoped AWS deployer role. These controls were measur
 the live lab on 2026-12-12: PITR restored and promoted in 7 s, per-node TLS served 3/3
 endpoints, Redis Sentinel failed over in 10 s, a quorum network partition lost zero
 accepted messages with a 23 s minority window, and full node/AZ loss recovered
-PostgreSQL in 17 s, the API in 20 s, and RabbitMQ in 24 s. The lab was still running
-at capture; the report and raw logs are in
-[test-8 evidence](screenshots/deployment/test-8/README.md). Redis Cluster mode remains
-local-only. v1.6.0 also added default-off
+PostgreSQL in 17 s, the API in 20 s, and RabbitMQ in 24 s; the report and raw logs are
+in [test-8 evidence](screenshots/deployment/test-8/README.md). The 2026-12-13/14 test-9
+run then measured Redis Cluster in AWS (12 s master failover, 9 s under load), a
+whole-instance termination (PostgreSQL 33 s, API 38 s, RabbitMQ 42 s, Redis slot owner
+46 s), real PagerDuty/webhook delivery, the 15-minute soak above, and PITR again after a
+rebuild (7 s, marker row recovered); see
+[test-9 evidence](screenshots/deployment/test-9/README.md). The lab and its buckets were
+destroyed on 2026-12-14. v1.6.0 also added default-off
 Phase 7 accelerators — read/idempotency caches, weighted tenant quotas, sharded ingress,
 W3C tracing, and bounded archival — validated locally against disposable PostgreSQL and
 the repository suites; they stayed off during the AWS re-validation. See the
@@ -743,10 +765,10 @@ distributed-scheduler/
 │   ├── promtail/promtail-config.yml
 │   └── alertmanager/alertmanager.yml
 ├── docs/                      # Architecture, API spec, runbooks, HA guide,
-│                              # versioned evolution, and internals diagrams
+│                              # versioned evolution, internals, and SVG diagrams
 ├── deploy/free-tier/          # Terraform + SSM single-node EC2 demo
 ├── deploy/ha-lab/             # Three-node cross-AZ HA lab (Terraform + Compose)
-├── screenshots/deployment/    # test-6 local E2E and test-7 AWS HA evidence
+├── screenshots/deployment/    # Evidence: test-6 local E2E, test-7…9 AWS HA drills
 ├── docker-compose.yml
 ├── Makefile
 └── .env.example
@@ -761,6 +783,8 @@ See [Benchmark.md](Benchmark.md) for the load-test commands, the Phase 0 API sub
 The v1.6.0 local E2E burst in [Live Evidence](#live-evidence) completed **300/300** tasks (0 failures) at **163.1 req/s** submission, with a **17.4 s** drain after a shared due time across ten workers.
 
 The 2026-11-12 AWS HA re-validation is a failover-correctness run, not a throughput benchmark: 720/720 tasks through a PostgreSQL primary loss and 200/200 through a RabbitMQ queue-leader loss, both exactly once. Details: [Benchmark.md](Benchmark.md#v160-aws-ha-re-validation-2026-11-12).
+
+The 2026-12-13 test-9 soak ran 10 VUs for 15 minutes through the HA lab with a Redis Cluster failover two minutes in: **22,186** HTTP requests, **0.00 %** failed, **20,167** tasks submitted, p95 **47.8 ms**, p99 **64.3 ms**. It is a soak smoke test, not a capacity figure: [Benchmark.md](Benchmark.md#test-9-ha-soak-2026-12-13).
 
 ---
 
@@ -811,7 +835,8 @@ These are known gaps, not hidden guarantees:
 - Quorum queue mode is implemented and validated in the three-node AWS lab, but the Compose stack remains single-node/classic. Quorum membership is fixed at queue declaration; `deploy/ha-lab/deploy.sh` adds missing members, and the [runbook](docs/runbooks/failover.md#quorum-queue-membership) shows the manual check.
 - Jitter spreads load but is not admission control. API admission and coordinator backpressure are available but default to disabled/observe; turn them on only after load testing.
 - Missed recurring slots are skipped, not caught up. A long outage therefore resumes at the next future slot.
-- Delivery is at-least-once. Execution records are deduplicated by `executionId` and lease-guarded, but shell commands are not sandboxed and their external side effects are not exactly-once.
+- Delivery is at-least-once. Execution records are deduplicated by `executionId` and lease-guarded, but commands are not sandboxed and their external side effects are not exactly-once. A command can run twice if its lease expires while it is still running (for example after 60 s without a successful lease heartbeat).
+- `DELETE /api/v1/tasks/:id` removes the task, its executions and attempts, but writes no `task.cancelled` event, so its pending timer stays in `scheduled_events` until it fires and the due consumer skips it. Cancel with `PUT` and `"status": "cancelled"` when you want timers cancelled immediately.
 - State changes, outbox rows, and scheduled-event rows are committed transactionally. Reconciliation and the reaper remain direct publisher-confirm operations; if one is lost, the next reconciliation or reaper cycle recovers it.
 - The outbox relay is a single logical consumer by default. It uses per-aggregate advisory locks so multiple relay instances do not process the same aggregate concurrently, and it pauses when task/result queue depth is high in enforce mode.
 - The reaper must remain enabled for stale-dispatch and lease recovery. Disabling it leaves crashed executions stuck until manual intervention.
@@ -819,8 +844,8 @@ These are known gaps, not hidden guarantees:
 - Phase 7 caches, tenant quotas, tracing, and archival are opt-in and validated locally. The cache can serve a task representation up to `CACHE_TTL_SEC` old; execution pages are invalidated by generation, and task update/delete invalidates the task key. Quotas change admission only, not FIFO broker dispatch. Tracing drops spans if the OTLP collector is unavailable. Archival moves only terminal rows; it is not live-table partitioning, and no production S3 lifecycle policy is included.
 - The Phase 7 default tenant quota applies to every user without an enabled `tenant_quotas` row. Enabling `TENANT_QUOTAS_ENABLED` without reviewing those defaults can deny low-volume users earlier than expected; use `RATE_LIMIT_MODE=observe` first.
 - The coordinator DB gate bounds concurrent connections but is not a long-lived `psycopg_pool`; workers do use `psycopg2.pool.ThreadedConnectionPool`.
-- The free-tier EC2 demo and Docker Compose both run a single PostgreSQL and RabbitMQ instance. The HA lab is real but not production-grade: Spot instances and a self-managed nginx/DNS entry point instead of a managed load balancer. Per-node nginx TLS `:8443`, S3-backed WAL-G PITR, a scoped AWS deployer role, and PagerDuty/Slack routing are implemented in the current tree. PostgreSQL/PgBouncer failover, RabbitMQ queue-leader loss, Redis Sentinel failover, and nginx/API-node failure were measured in AWS on 2026-11-12 ([test-7 evidence](screenshots/deployment/test-7/README.md)); Redis Cluster, a quorum network partition, PITR restore, per-node TLS, and full AZ loss have drill scripts but no AWS measurement from this tree. See [the failover runbook](docs/runbooks/failover.md#drill-log) and [the AWS access runbook](docs/runbooks/aws-access.md).
-- Workers execute the configured command with the container's environment and permissions. Command allow-listing, sandboxing, and resource limits are future work.
+- The free-tier EC2 demo and Docker Compose both run a single PostgreSQL and RabbitMQ instance. The HA lab is real but not production-grade: Spot instances and a self-managed nginx/DNS entry point instead of a managed load balancer. Per-node nginx TLS `:8443`, S3-backed WAL-G PITR, a scoped AWS deployer role, and PagerDuty/Slack routing are implemented in the current tree. PostgreSQL/PgBouncer failover, RabbitMQ queue-leader loss, Redis Sentinel failover, and nginx/API-node failure were measured in AWS on 2026-11-12 ([test-7 evidence](screenshots/deployment/test-7/README.md)); PITR restore, a quorum network partition, per-node TLS, Redis Sentinel and container-level AZ loss on 2026-12-12 ([test-8](screenshots/deployment/test-8/README.md)); Redis Cluster, a whole-instance termination, real alert delivery, a 15-minute soak and PITR after a rebuild on 2026-12-13/14 ([test-9](screenshots/deployment/test-9/README.md)). Not measured: a real AZ outage, a multi-hour soak, and the Phase 7 features in AWS. See [the failover runbook](docs/runbooks/failover.md#drill-log) and [the AWS access runbook](docs/runbooks/aws-access.md).
+- Workers execute the configured command with the container's environment and permissions. The command string is split on whitespace and run without a shell, so shell syntax does not work. Command allow-listing, sandboxing, and resource limits are future work.
 - `database/init.sql` is the baseline schema; future schema changes must use `database/migrations/`.
 
 ---

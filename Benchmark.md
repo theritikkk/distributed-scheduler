@@ -1,6 +1,6 @@
 # Benchmark Results
 
-## Current baseline environment (2026-10-31)
+## Phase 0 baseline environment (2026-10-31)
 
 | Resource | Value |
 |----------|-------|
@@ -238,6 +238,31 @@ Drill log: [docs/runbooks/failover.md](docs/runbooks/failover.md#drill-log).
 
 ---
 
+## test-9 HA soak (2026-12-13)
+
+`tests/load/soak.js` ran at 10 VUs for 15 minutes against the rebuilt three-node lab
+(test-9b), submitting one-time tasks and periodically listing them. Two minutes in, the
+harness killed a Redis Cluster master. Values are from
+[`soak-summary.json`](screenshots/deployment/test-9/evidence-text/soak/soak-summary.json).
+
+| Metric | Value |
+|--------|-------|
+| Duration / VUs | 900 s / 10 |
+| HTTP requests | **22,186** (24.6 req/s) |
+| Tasks submitted | **20,167** (22.4 per s) |
+| Failed HTTP requests / failed submissions | **0.00 %** / **0.00 %** |
+| Checks | 44,372 / 44,372 |
+| HTTP latency avg / p95 / p99 / max | 39.9 / **47.8** / **64.3** / 314 ms |
+| Redis Cluster failover during the run | **9 s**; 0 interrupted iterations |
+
+This is a soak smoke test of the submission path under a data-plane failover, not a
+capacity figure: one load profile and 15 minutes. RabbitMQ ready and `scheduler.tasks`
+depth were 0 at the end of the run, but execution rows were not counted against the
+20,167 submissions the way test-7 counted them. Full evidence:
+[`screenshots/deployment/test-9/`](screenshots/deployment/test-9/README.md).
+
+---
+
 ## Legacy reliability checks
 
 These were run in an earlier environment (10 Compose workers) and have not been
@@ -245,9 +270,9 @@ re-run on the current local baseline:
 
 | Scenario | Result |
 |----------|--------|
-| Worker crash (`docker stop worker-1`) | Tasks automatically re-routed to worker-2 and worker-3. worker-1 recovered on restart with no lost tasks. |
-| Poison command (invalid shell command) | Retried 3× with exponential backoff, then isolated to `scheduler.tasks.dlq`. No infinite loop. |
-| Broker restart | Durable queues preserved all in-flight messages. Reconciliation scan recovered missed TTL wakeups on coordinator restart. |
+| Worker crash (`docker stop worker-1`) | Tasks automatically re-routed to worker-2 and worker-3. worker-1 recovered on restart with no lost tasks. (Pre-lease design. Today a redelivered message is skipped while the execution is still `running`, and the reaper re-dispatches it after the 60 s lease expires.) |
+| Poison command (invalid command) | Retried 3× with exponential backoff, then isolated to `scheduler.tasks.dlq`. No infinite loop. |
+| Broker restart | Durable queues preserved all in-flight messages. Reconciliation scan recovered missed TTL wakeups on coordinator restart. (TTL wakeups are now rollback-only; future wakeups live in `scheduled_events`.) |
 | Duplicate message delivery | Idempotency check via `executionId` prevented double execution. |
 
 ---

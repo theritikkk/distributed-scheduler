@@ -65,7 +65,7 @@ the database-enforced identity of an execution.
   TTL-bucket queues, or a DB-driven scheduler; it is a separate workstream.
 - Timezone-aware cron schedules.
 - Misfire/catch-up policy for long outages (documented as an open question).
-- Exactly-once execution of arbitrary shell commands.
+- Exactly-once execution of arbitrary commands.
 - Fixing the API-level idempotency key flow (Phase 2 in the implementation plan).
 
 ---

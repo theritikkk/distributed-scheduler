@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 1072 512" width="1072" height="512" role="img" aria-label="Outbox routing: API, due consumer, reaper, result consumer and worker write outbox events; the relay materializes task.scheduled and task.retry into scheduled_events, cancels timers on task.cancelled, and publishes task.dispatch, task.result and task.dead_letter to their queues. The timer poller publishes wakeups to scheduler.due and retries to scheduler.tasks.">
+<title>Outbox routing: API, due consumer, reaper, result consumer and worker write outbox events; the relay materializes task.scheduled and task.retry into scheduled_events, cancels timers on task.cancelled, and publishes task.dispatch, task.result and task.dead_letter to their queues. The timer poller publishes wakeups to scheduler.due and retries to scheduler.tasks.</title>
+<style>
+svg{--plate:#ffffff;--card:#fbfbf2;--sea:#bfe3ee;--qf:#fde4f0;--ink:#13242e;--muted:#4b5d66;--route:#d6127e;--brown:#a8551b;--band:#eef6f8}
+@media (prefers-color-scheme:dark){svg{--plate:#10232c;--card:#16313d;--sea:#1b4a5b;--qf:#45182f;--ink:#e3edf0;--muted:#9db4bc;--route:#ff5aa8;--brown:#e39a5e;--band:#132e39}}
+text{fill:var(--ink);font:13px Overpass,"Segoe UI",Helvetica,Arial,sans-serif}
+.h{font-weight:700;font-size:14px}.s{font-size:12px;fill:var(--muted)}.m{font:12px "SFMono-Regular",Menlo,Consolas,monospace}
+.k{font-weight:700;font-size:13px;fill:var(--brown)}.c{text-anchor:middle}.e{text-anchor:end}
+.lb{font-size:12px;paint-order:stroke;stroke:var(--plate);stroke-width:5px;stroke-linejoin:round}.lr{fill:var(--route);font-weight:700}
+.bg{fill:var(--plate)}
+.b{fill:var(--card);stroke:var(--ink);stroke-width:1.3}.d{fill:var(--sea);stroke:var(--ink);stroke-width:1.3}
+.q{fill:var(--qf);stroke:var(--route);stroke-width:1.4}.n{fill:none;stroke:var(--brown);stroke-width:1.4;stroke-dasharray:5 4}
+.fr{fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:2 4}.bd{fill:var(--band)}
+.l,.l0,.r,.g,.g0,.x,.ret,.rr,.rail,.lf{fill:none}.l,.l0{stroke:var(--ink);stroke-width:1.4}
+.l,.ret,.x{marker-end:url(#ai)}.r{stroke:var(--route);stroke-width:2.6;marker-end:url(#ar)}.rail{stroke:var(--route);stroke-width:3}
+.rr{stroke:var(--route);stroke-width:2.2;stroke-dasharray:6 4;marker-end:url(#ar)}
+.g,.g0{stroke:var(--brown);stroke-width:1.6;stroke-dasharray:6 4}.g{marker-end:url(#ag)}
+.ret{stroke:var(--ink);stroke-width:1.2;stroke-dasharray:5 4}.x{stroke:var(--muted);stroke-width:1.2;stroke-dasharray:3 3}
+.lf{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 5}
+</style>
+<defs>
+<marker id="ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--ink)"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--route)"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--brown)"/></marker>
+</defs>
+<rect class="bg" x="-16" y="-16" width="1072" height="512" rx="14"/>
+<path class="l0" d="M250 52H272M250 108H272M250 164H272M250 220H272M250 276H272M250 332H272M250 388H272M250 444H272M272 52V444"/>
+<path class="l" d="M272 250H294"/>
+<rect class="b" x="10" y="30" width="240" height="44" rx="6"/><text class="h" x="22" y="49">API · create or update</text><text class="m" x="22" y="66">task.scheduled</text>
+<rect class="b" x="10" y="86" width="240" height="44" rx="6"/><text class="h" x="22" y="105">API · status → cancelled</text><text class="m" x="22" y="122">task.cancelled</text>
+<rect class="b" x="10" y="142" width="240" height="44" rx="6"/><text class="h" x="22" y="161">Due consumer</text><text class="m" x="22" y="178">task.dispatch</text>
+<rect class="b" x="10" y="198" width="240" height="44" rx="6"/><text class="h" x="22" y="217">Reaper</text><text class="m" x="22" y="234">task.dispatch</text>
+<rect class="b" x="10" y="254" width="240" height="44" rx="6"/><text class="h" x="22" y="273">Result consumer · recurring</text><text class="m" x="22" y="290">task.scheduled</text>
+<rect class="b" x="10" y="310" width="240" height="44" rx="6"/><text class="h" x="22" y="329">Worker · failed, retries left</text><text class="m" x="22" y="346">task.retry</text>
+<rect class="b" x="10" y="366" width="240" height="44" rx="6"/><text class="h" x="22" y="385">Worker · finished</text><text class="m" x="22" y="402">task.result</text>
+<rect class="b" x="10" y="422" width="240" height="44" rx="6"/><text class="h" x="22" y="441">Worker · last attempt failed</text><text class="m" x="22" y="458" style="font-size:11px">task.dead_letter + task.result</text>
+<rect class="d" x="296" y="200" width="104" height="100" rx="8"/><text class="h" x="310" y="230">outbox</text><text class="s" x="310" y="249">pending rows,</text><text class="s" x="310" y="266">same txn as</text><text class="s" x="310" y="283">the change</text>
+<path class="l" d="M400 250H434"/>
+<rect class="b" x="436" y="210" width="120" height="80" rx="8"/><text class="h" x="448" y="236">Outbox relay</text><text class="s" x="448" y="256">SKIP LOCKED</text><text class="s" x="448" y="274">publisher confirms</text>
+<path class="l0" d="M556 250H580M580 70V346"/>
+<path class="r" d="M580 70H698"/><text class="lb c m" x="640" y="62">task.scheduled</text><text class="lb c m" x="640" y="88">task.retry</text>
+<path class="l" d="M580 160H698"/><text class="lb c m" x="640" y="152">task.cancelled</text>
+<path class="r" d="M580 226H698"/><text class="lb c m" x="640" y="218">task.dispatch</text>
+<path class="r" d="M580 286H698"/><text class="lb c m" x="640" y="278">task.result</text>
+<path class="l" d="M580 346H698"/><text class="lb c m" x="640" y="338">task.dead_letter</text>
+<rect class="d" x="700" y="30" width="160" height="80" rx="8"/><text class="h" x="712" y="56">scheduled_events</text><text class="s" x="712" y="76">kind = wakeup | retry</text><text class="s" x="712" y="94">available_at = due time</text>
+<rect class="n" x="700" y="140" width="160" height="40" rx="6"/><text class="s" x="712" y="157">marks pending</text><text class="s" x="712" y="173">timers cancelled</text>
+<path class="g" d="M780 140V113"/>
+<rect class="q" x="700" y="210" width="160" height="32" rx="16"/><text class="c" x="780" y="231">scheduler.tasks</text>
+<rect class="q" x="700" y="270" width="160" height="32" rx="16"/><text class="c" x="780" y="291">scheduler.results</text>
+<rect class="b" x="700" y="330" width="160" height="32" rx="16" style="stroke-dasharray:4 3"/><text class="c" x="780" y="351">scheduler.dlx</text>
+<rect class="b" x="890" y="30" width="140" height="80" rx="8"/><text class="h" x="902" y="56">Timer poller</text><text class="s" x="902" y="76">every 1 s</text><text class="s" x="902" y="94">due rows only</text>
+<path class="r" d="M860 70H888"/>
+<rect class="q" x="920" y="150" width="110" height="32" rx="16"/><text class="c" x="975" y="171">scheduler.due</text>
+<path class="r" d="M975 110V148"/><text class="lb lr e" x="966" y="134">wakeup</text>
+<path class="l" d="M905 110V226H862"/><text class="lb" x="911" y="208">retry</text>
+<rect class="q" x="890" y="330" width="140" height="32" rx="16"/><text class="c" x="960" y="351">scheduler.tasks.dlq</text>
+<path class="l" d="M860 346H888"/>
+</svg>

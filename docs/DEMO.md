@@ -24,12 +24,12 @@ PostgreSQL outbox ──relay──▶ scheduled_events
                              scheduler.due
                                   │
                              Coordinator
-                                  │  dispatches
-                                  ▼
+                                  │  execution row + task.dispatch outbox row
+                                  ▼                (relay publishes)
                              scheduler.tasks
                                   │
                              worker-1…10
-                                  │  publishes result
+                                  │  task.result outbox row (relay publishes)
                                   ▼
                              scheduler.results
                                   │
@@ -155,7 +155,7 @@ curl -s "http://YOUR_EC2_IP:3000/api/v1/tasks/$RECUR_ID/executions" \
   -H "Authorization: Bearer $TOKEN" | jq
 ```
 
-Expected: multiple execution rows, each with a stable `scheduled_for` slot. The task's `next_execution_time` and `dispatch_at` advance to the next cron slot plus the stable offset (up to 10s later).
+Expected: multiple execution rows, each with a stable `scheduled_for` slot. The task's `next_execution_time` advances to the next cron slot. `dispatch_at` equals it by default; with `SCHEDULER_JITTER_ENABLED=true` it is the slot plus the task's stable offset (up to 10 s later).
 
 ---
 
@@ -180,7 +180,7 @@ Expected: multiple execution rows, each with a stable `scheduled_for` slot. The 
 1. "The API is JWT-protected. I'll register and create a scheduled task."
 2. "The task and a `task.scheduled` outbox event commit in one PostgreSQL transaction. The relay materializes a row in `scheduled_events`; when it is due, the timer poller publishes a wakeup to `scheduler.due`."
 3. "Here in the coordinator log you can see it picked up the task, created an execution record, and dispatched it to `scheduler.tasks`."
-4. "A worker picked it up, ran the command, and published the result back. The coordinator updated the execution history."
+4. "A worker claimed it with a lease, ran the command, and committed the result to the outbox; the relay published it and the coordinator updated the execution history."
 5. "For recurring tasks, the coordinator advances from the execution's `scheduled_for` slot, so cadence does not drift, and reschedules automatically."
 6. "All ten workers are independently scraped by Prometheus — you can see per-worker utilization in Grafana."
 7. "Logs from every container flow into Loki and are queryable in Grafana alongside the metrics."
@@ -202,16 +202,29 @@ Expected: multiple execution rows, each with a stable `scheduled_for` slot. The 
 ## Failure scenarios to demonstrate
 
 **Worker crash during execution**
+
+Create a one-time task whose command runs long, for example
+`{"command": "sleep 120"}`, and watch the worker logs for the `claimed task …` line.
+Kill that worker hard (a plain `docker stop` sends SIGTERM and lets the command finish):
+
 ```bash
-docker stop worker-1
-# task re-delivered to worker-2 or worker-3
+docker kill worker-1        # use the worker that logged the claim
+# RabbitMQ redelivers the unacked message, but the next worker finds the execution
+# still running under worker-1's lease and acks it without running anything.
+# About 60 s later the lease expires; within the next reaper cycle (15 s) the
+# coordinator logs the requeue and another worker claims attempt 2.
 docker start worker-1
 ```
 
+The attempts endpoint then shows attempt 1 on `worker-1` closed by the reaper and
+attempt 2 on another worker.
+
 **Broker restart**
 ```bash
-docker restart distributed-scheduler-rabbitmq-1
-# durable queues preserve messages; reconciliation recovers missed wakeups
+docker compose restart rabbitmq
+# durable queues keep queued messages; future wakeups and retries live in
+# PostgreSQL (scheduled_events), so the timer poller re-publishes them after
+# reconnecting, and reconciliation catches anything still missed
 ```
 
 **Poison task (invalid command)**
@@ -225,5 +238,6 @@ curl -s -X POST http://YOUR_EC2_IP:3000/api/v1/tasks \
     "schedule_type": "one-time",
     "next_execution_time": "<UTC time 2 minutes from now>"
   }' | jq
-# After 3 retries, check scheduler.tasks.dlq in RabbitMQ UI
+# 4 attempts (the first plus 3 retries, waits of up to 5, 10 and 20 s),
+# then check scheduler.tasks.dlq in the RabbitMQ UI
 ```

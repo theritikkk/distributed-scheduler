@@ -1,5 +1,7 @@
 # 03 — outbox and DB-backed timers
 
+![Outbox routing](../assets/diagrams/05-outbox-routing.svg)
+
 ## Why both layers exist
 
 The scheduler must not lose an event when PostgreSQL commits and RabbitMQ is
@@ -28,7 +30,7 @@ flowchart LR
 | `event_type` | Source | Destination | Delay |
 | --- | --- | --- | --- |
 | `task.scheduled` | API create / recurring result | materialized as `scheduled_events(kind=wakeup)` | until `dispatch_at` |
-| `task.cancelled` | API cancel | marks pending timers cancelled | immediate |
+| `task.cancelled` | API `PUT` with `status: cancelled` | marks pending timers cancelled | immediate |
 | `task.dispatch` | due consumer | `scheduler.tasks` | immediate |
 | `task.retry` | worker failure | materialized as `scheduled_events(kind=retry)` | `retryAt` |
 | `task.result` | worker completion / final failure | `scheduler.results` | immediate |

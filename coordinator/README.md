@@ -4,16 +4,12 @@ The coordinator is the **scheduling brain** of the distributed task scheduler. I
 
 ---
 
-## What is `__pycache__` / `*.cpython-313.pyc`?
+## `__pycache__` folders
 
-When you run Python, it compiles `.py` files to **bytecode** for faster startup next time.
-
-| Path | Meaning |
-|------|---------|
-| `__pycache__/` | Folder Python creates next to your source files |
-| `__init__.cpython-313.pyc` | Compiled bytecode of `__init__.py` for **Python 3.13** (`313` = version) |
-
-**You should not edit or commit these.** They are regenerated automatically. This repo ignores them via `.gitignore` (`__pycache__/`, `*.pyc`).
+Python writes compiled bytecode (`*.cpython-3XX.pyc`) into `__pycache__/` next to the
+sources; the number is the local interpreter version (the container image runs Python
+3.12). Do not edit or commit these files; `.gitignore` excludes `__pycache__/` and
+`*.pyc`.
 
 To remove them locally:
 
@@ -67,7 +63,7 @@ coordinator/
 6. **Reconciliation poller** (background): every `SCHEDULER_RECONCILE_INTERVAL_SEC` (default 120s), finds due `scheduled` tasks and publishes to `scheduler.due` (safety net if timers were missed). It skips while paused or when the due queue is backed up.
 7. **Outbox relay** (background): claims committed rows with `FOR UPDATE SKIP LOCKED`, preserves per-aggregate order with `pg_advisory_xact_lock`, publishes with confirms and `mandatory=True`, and retries with backoff. Schedule/retry events are materialized into `scheduled_events` in the same transaction.
 8. **Timer poller** (background, `SCHEDULED_EVENTS_ENABLED=true`): claims due `scheduled_events` with `FOR UPDATE SKIP LOCKED`, publishes to `scheduler.due`/`scheduler.tasks` with confirms and `mandatory=True`, and retries with backoff.
-9. **Due consumer** (foreground): pull loop over `scheduler.due`, locks the task row, creates a `pending` `task_executions` row, writes the dispatch outbox event in the same transaction, and publishes to `scheduler.tasks`.
+9. **Due consumer** (foreground): pull loop over `scheduler.due`, locks the task row, creates a `pending` `task_executions` row, and writes the `task.dispatch` outbox event in the same transaction; the outbox relay publishes it to `scheduler.tasks` (direct publish only when `OUTBOX_ENABLED=false`).
 10. **Archivist** (background, `ARCHIVE_ENABLED=true`): every `ARCHIVE_INTERVAL_SEC` copies and deletes old terminal executions/attempts and published/failed outbox rows in bounded transactions. Pending/running work and pending timers are never selected.
 
 ---
@@ -79,7 +75,7 @@ coordinator/
 - Loads `DATABASE_URL`, `RABBITMQ_URL` from environment.
 - Verifies DB connectivity.
 - Starts Prometheus on **9090**.
-- Spawns background threads for registry + result consumer + reaper + reconciliation.
+- Spawns background threads for the RabbitMQ metrics poller, queue-depth monitor, registry heartbeat checker, result consumer, outbox relay, timer poller, reaper, archive loop (when enabled), and reconciliation.
 - Blocks on `run_due_consumer()`.
 
 ### `metrics.py`
@@ -121,7 +117,7 @@ rejected unless `OUTBOX_ENABLED=true` and `SCHEDULED_EVENTS_ENABLED=true`.
 1. Pull from `scheduler.due` with `basic_get`; check the backpressure gate first.
 2. JSON body: `{ "taskId": "..." }`.
 3. `SELECT ... FOR UPDATE` on task; skip if not `scheduled`.
-4. If `next_execution_time`/`dispatch_at` is still in the future → leave the authoritative DB timer in place (classic mode re-publishes a TTL wakeup).
+4. If `next_execution_time`/`dispatch_at` is still in the future → leave the authoritative DB timer in place (with `SCHEDULED_EVENTS_ENABLED=false` it re-publishes a TTL wakeup instead).
 5. `INSERT task_executions` (`pending`), `UPDATE tasks` → `running`, and write the outbox dispatch event in one transaction.
 6. Ack only after commit/publish; transient errors nack/requeue with jitter; keep heartbeats alive with `process_data_events` while paused.
 

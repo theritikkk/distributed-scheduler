@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 1064 632" width="1064" height="632" role="img" aria-label="System map: client calls the API gateway, which checks Redis and writes the task and an outbox row to PostgreSQL in one transaction. The coordinator reads the outbox and timers from PostgreSQL, publishes to RabbitMQ, and pulls due wakeups and results back. Workers consume scheduler.tasks and write claims, leases and results to PostgreSQL.">
+<title>System map: client calls the API gateway, which checks Redis and writes the task and an outbox row to PostgreSQL in one transaction. The coordinator reads the outbox and timers from PostgreSQL, publishes to RabbitMQ, and pulls due wakeups and results back. Workers consume scheduler.tasks and write claims, leases and results to PostgreSQL.</title>
+<style>
+svg{--plate:#ffffff;--card:#fbfbf2;--sea:#bfe3ee;--qf:#fde4f0;--ink:#13242e;--muted:#4b5d66;--route:#d6127e;--brown:#a8551b;--band:#eef6f8}
+@media (prefers-color-scheme:dark){svg{--plate:#10232c;--card:#16313d;--sea:#1b4a5b;--qf:#45182f;--ink:#e3edf0;--muted:#9db4bc;--route:#ff5aa8;--brown:#e39a5e;--band:#132e39}}
+text{fill:var(--ink);font:13px Overpass,"Segoe UI",Helvetica,Arial,sans-serif}
+.h{font-weight:700;font-size:14px}.s{font-size:12px;fill:var(--muted)}.m{font:12px "SFMono-Regular",Menlo,Consolas,monospace}
+.k{font-weight:700;font-size:13px;fill:var(--brown)}.c{text-anchor:middle}.e{text-anchor:end}
+.lb{font-size:12px;paint-order:stroke;stroke:var(--plate);stroke-width:5px;stroke-linejoin:round}.lr{fill:var(--route);font-weight:700}
+.bg{fill:var(--plate)}
+.b{fill:var(--card);stroke:var(--ink);stroke-width:1.3}.d{fill:var(--sea);stroke:var(--ink);stroke-width:1.3}
+.q{fill:var(--qf);stroke:var(--route);stroke-width:1.4}.n{fill:none;stroke:var(--brown);stroke-width:1.4;stroke-dasharray:5 4}
+.fr{fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:2 4}.bd{fill:var(--band)}
+.l,.l0,.r,.g,.g0,.x,.ret,.rr,.rail,.lf{fill:none}.l,.l0{stroke:var(--ink);stroke-width:1.4}
+.l,.ret,.x{marker-end:url(#ai)}.r{stroke:var(--route);stroke-width:2.6;marker-end:url(#ar)}.rail{stroke:var(--route);stroke-width:3}
+.rr{stroke:var(--route);stroke-width:2.2;stroke-dasharray:6 4;marker-end:url(#ar)}
+.g,.g0{stroke:var(--brown);stroke-width:1.6;stroke-dasharray:6 4}.g{marker-end:url(#ag)}
+.ret{stroke:var(--ink);stroke-width:1.2;stroke-dasharray:5 4}.x{stroke:var(--muted);stroke-width:1.2;stroke-dasharray:3 3}
+.lf{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 5}
+</style>
+<defs>
+<marker id="ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--ink)"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--route)"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--brown)"/></marker>
+</defs>
+<rect class="bg" x="-16" y="-16" width="1064" height="632" rx="14"/>
+<rect class="b" x="10" y="262" width="72" height="56" rx="8"/><text class="h c" x="46" y="295">Client</text>
+<rect class="b" x="150" y="215" width="180" height="150" rx="10"/>
+<text class="h" x="166" y="243">API gateway</text><text class="s" x="166" y="261">Node.js · Express · :3000</text>
+<text x="166" y="288">JWT auth</text><text x="166" y="308">rate limits · admission</text><text x="166" y="328">idempotency keys</text><text x="166" y="348">task CRUD</text>
+<rect class="b" x="150" y="450" width="180" height="76" rx="10"/>
+<text class="h" x="166" y="476">Redis</text><text class="s" x="166" y="495">token buckets · read cache</text><text class="s" x="166" y="512">optional, never authoritative</text>
+<rect class="d" x="420" y="20" width="230" height="240" rx="10"/>
+<text class="h" x="436" y="47">PostgreSQL</text><text class="s" x="436" y="65">source of truth</text>
+<text class="m" x="436" y="92">tasks</text><text class="m" x="436" y="113">task_executions</text><text class="m" x="436" y="134">task_execution_attempts</text><text class="m" x="436" y="155">outbox</text><text class="m" x="436" y="176">scheduled_events</text><text class="m" x="436" y="197">idempotency_keys</text><text class="m" x="436" y="218">workers</text><text class="m" x="436" y="239">tenant_quotas</text>
+<rect class="b" x="420" y="330" width="230" height="250" rx="10"/>
+<text class="h" x="436" y="357">Coordinator</text><text class="s" x="436" y="375">Python · one process, many loops</text>
+<text x="436" y="402">due consumer</text><text x="436" y="425">result consumer</text><text x="436" y="448">outbox relay · 1 s</text><text x="436" y="471">timer poller · 1 s</text><text x="436" y="494">reaper · 15 s</text><text x="436" y="517">reconciliation · 120 s</text><text x="436" y="540">backpressure gate</text>
+<rect class="b" x="715" y="170" width="150" height="230" rx="10"/>
+<text class="h" x="731" y="197">RabbitMQ</text><text class="s" x="731" y="214">durable queues</text>
+<rect class="q" x="725" y="228" width="130" height="30" rx="15"/><text class="c" x="790" y="247" style="font-size:12px">scheduler.due</text>
+<rect class="q" x="725" y="268" width="130" height="30" rx="15"/><text class="c" x="790" y="287" style="font-size:12px">scheduler.tasks</text>
+<rect class="q" x="725" y="308" width="130" height="30" rx="15"/><text class="c" x="790" y="327" style="font-size:12px">scheduler.results</text>
+<rect class="q" x="725" y="348" width="130" height="30" rx="15"/><text class="c" x="790" y="367" style="font-size:12px">scheduler.tasks.dlq</text>
+<rect class="b" x="927" y="224" width="100" height="118" rx="10"/><rect class="b" x="921" y="230" width="100" height="118" rx="10"/><rect class="b" x="915" y="236" width="100" height="118" rx="10"/>
+<text class="h" x="927" y="262">Workers</text><text class="s" x="927" y="280">worker-1 … 10</text><text x="927" y="306">claim · lease</text><text x="927" y="326">run command</text><text x="927" y="346" class="s">Python</text>
+<rect class="n" x="715" y="480" width="300" height="72" rx="10"/>
+<text class="h" x="731" y="507">Prometheus · Grafana · Loki</text><text class="s" x="731" y="527">scrape /metrics on every service;</text><text class="s" x="731" y="543">Alertmanager routes the alert rules</text>
+<path class="r" d="M82 290H148"/><text class="lb lr c" x="116" y="281">POST /tasks</text>
+<path class="l" d="M240 365V448"/><text class="lb" x="248" y="412">token check</text>
+<path class="r" d="M330 240H375V120H418"/><text class="lb lr c" x="375" y="176">task +</text><text class="lb lr c" x="375" y="192">outbox row</text>
+<path class="r" d="M490 262V328"/><text class="lb lr e" x="482" y="299">outbox · due timers</text>
+<path class="l" d="M580 330V262"/><text class="lb" x="588" y="299">writes executions</text>
+<path class="r" d="M650 345H713"/><text class="lb lr c" x="682" y="337">publish</text>
+<path class="l" d="M715 385H652"/><text class="lb c" x="682" y="401">pull</text>
+<path class="r" d="M855 283H913"/><text class="lb lr c" x="884" y="274">consume</text>
+<path class="l" d="M977 224V92H652"/><text class="lb c" x="815" y="84">claim · lease · result row</text>
+</svg>

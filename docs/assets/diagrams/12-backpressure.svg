@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 992 382" width="992" height="382" role="img" aria-label="Backpressure: queue depths for scheduler.tasks, scheduler.results and scheduler.due plus DB pool usage feed a gate with hysteresis, which pauses the due consumer, outbox relay, timer poller and reconciliation, and the result consumer only for DB or result pressure; heartbeats and metrics never pause.">
+<title>Backpressure: queue depths for scheduler.tasks, scheduler.results and scheduler.due plus DB pool usage feed a gate with hysteresis, which pauses the due consumer, outbox relay, timer poller and reconciliation, and the result consumer only for DB or result pressure; heartbeats and metrics never pause.</title>
+<style>
+svg{--plate:#ffffff;--card:#fbfbf2;--sea:#bfe3ee;--qf:#fde4f0;--ink:#13242e;--muted:#4b5d66;--route:#d6127e;--brown:#a8551b;--band:#eef6f8}
+@media (prefers-color-scheme:dark){svg{--plate:#10232c;--card:#16313d;--sea:#1b4a5b;--qf:#45182f;--ink:#e3edf0;--muted:#9db4bc;--route:#ff5aa8;--brown:#e39a5e;--band:#132e39}}
+text{fill:var(--ink);font:13px Overpass,"Segoe UI",Helvetica,Arial,sans-serif}
+.h{font-weight:700;font-size:14px}.s{font-size:12px;fill:var(--muted)}.m{font:12px "SFMono-Regular",Menlo,Consolas,monospace}
+.k{font-weight:700;font-size:13px;fill:var(--brown)}.c{text-anchor:middle}.e{text-anchor:end}
+.lb{font-size:12px;paint-order:stroke;stroke:var(--plate);stroke-width:5px;stroke-linejoin:round}.lr{fill:var(--route);font-weight:700}
+.bg{fill:var(--plate)}
+.b{fill:var(--card);stroke:var(--ink);stroke-width:1.3}.d{fill:var(--sea);stroke:var(--ink);stroke-width:1.3}
+.q{fill:var(--qf);stroke:var(--route);stroke-width:1.4}.n{fill:none;stroke:var(--brown);stroke-width:1.4;stroke-dasharray:5 4}
+.fr{fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:2 4}.bd{fill:var(--band)}
+.l,.l0,.r,.g,.g0,.x,.ret,.rr,.rail,.lf{fill:none}.l,.l0{stroke:var(--ink);stroke-width:1.4}
+.l,.ret,.x{marker-end:url(#ai)}.r{stroke:var(--route);stroke-width:2.6;marker-end:url(#ar)}.rail{stroke:var(--route);stroke-width:3}
+.rr{stroke:var(--route);stroke-width:2.2;stroke-dasharray:6 4;marker-end:url(#ar)}
+.g,.g0{stroke:var(--brown);stroke-width:1.6;stroke-dasharray:6 4}.g{marker-end:url(#ag)}
+.ret{stroke:var(--ink);stroke-width:1.2;stroke-dasharray:5 4}.x{stroke:var(--muted);stroke-width:1.2;stroke-dasharray:3 3}
+.lf{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 5}
+</style>
+<defs>
+<marker id="ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--ink)"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--route)"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--brown)"/></marker>
+</defs>
+<rect class="bg" x="-16" y="-16" width="992" height="382" rx="14"/>
+<rect class="q" x="20" y="40" width="230" height="44" rx="22"/><text x="38" y="67">scheduler.tasks depth</text>
+<rect class="q" x="20" y="98" width="230" height="44" rx="22"/><text x="38" y="125">scheduler.results depth</text>
+<rect class="q" x="20" y="156" width="230" height="44" rx="22"/><text x="38" y="183">scheduler.due depth</text>
+<rect class="b" x="20" y="214" width="230" height="44" rx="8"/><text x="38" y="241">DB pool use + waiters</text>
+<path class="l0" d="M250 62H280M250 120H280M250 178H280M250 236H280M280 62V236"/><path class="l" d="M280 149H328"/>
+<rect class="b" x="330" y="92" width="260" height="114" rx="8" style="stroke:var(--brown);stroke-width:2"/>
+<text class="h" x="346" y="118">Backpressure gate</text><text class="s" x="346" y="140">pause after N high samples in a row</text><text class="s" x="346" y="160">resume after M low samples in a row</text><text class="s" x="346" y="180">observe (default) or enforce</text>
+<path class="g0" d="M590 149H630M630 46V262"/>
+<path class="g" d="M630 46H678"/><path class="g" d="M630 100H678"/><path class="g" d="M630 154H678"/><path class="g" d="M630 208H678"/><path class="g" d="M630 262H678"/>
+<rect class="b" x="680" y="24" width="270" height="44" rx="8"/><text class="h" x="694" y="43">due consumer</text><text class="s" x="694" y="60">pauses · dispatch capped at 200/s</text>
+<rect class="b" x="680" y="78" width="270" height="44" rx="8"/><text class="h" x="694" y="97">outbox relay</text><text class="s" x="694" y="114">pauses · rows stay pending</text>
+<rect class="b" x="680" y="132" width="270" height="44" rx="8"/><text class="h" x="694" y="151">timer poller</text><text class="s" x="694" y="168">pauses · timers stay pending</text>
+<rect class="b" x="680" y="186" width="270" height="44" rx="8"/><text class="h" x="694" y="205">reconciliation</text><text class="s" x="694" y="222">pauses</text>
+<rect class="b" x="680" y="240" width="270" height="44" rx="8"/><text class="h" x="694" y="259">result consumer</text><text class="s" x="694" y="276">pauses only for DB or results pressure</text>
+<rect class="n" x="680" y="294" width="270" height="44" rx="8"/><text class="h" x="694" y="313">heartbeats and metrics</text><text class="s" x="694" y="330">never pause</text>
+</svg>

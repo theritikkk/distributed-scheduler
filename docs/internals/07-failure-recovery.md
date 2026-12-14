@@ -1,5 +1,7 @@
 # 07 — failure and recovery
 
+![Failure paths](../assets/diagrams/09-failure-paths.svg)
+
 ## Failure matrix
 
 The application is designed around **PostgreSQL as the authority**, at-least-once
@@ -12,16 +14,16 @@ actually exercised from what is a design expectation.
 | Synchronous standby | No RPO change; primary continues | Everything | Replica rebuild / `pg_rewind` | Design; not separately drilled |
 | etcd majority | Patroni cannot fail over or change DCS state | Running PostgreSQL keeps serving | Restore quorum | Design; not drilled |
 | RabbitMQ node | Quorum leader re-election; brief publish/consume errors | Confirmed quorum messages (majority intact) | Queue leader election + client reconnect | Live lab: v1.6.0 200-message backlog retained, 2 s election; v1.4.0 301-message backlog |
-| RabbitMQ majority | Producers/consumers cannot reach quorum | PostgreSQL outbox/timer rows | Resume when quorum returns | Local partition harness: minority pause, then drain |
-| Redis standalone / Sentinel master | Rate-limit decisions fail briefly | Task state (Redis is not authoritative) | Sentinel promotion or local fallback bucket | Live lab: v1.6.0 0 5xx, Sentinel 5.95 s, proxy 6.96 s; v1.4.0 59 fallback requests |
-| Redis Cluster master | Slots on that master unavailable briefly | Task state | Replica promotion, `MOVED`/`ASK` handling | Local six-node harness with `CLUSTER FAILOVER FORCE`; AWS drill script exists but is not yet measured |
+| RabbitMQ majority | Producers/consumers cannot reach quorum | PostgreSQL outbox/timer rows | Resume when quorum returns | Local partition harness: minority pause, then drain. Live lab 2026-12-12: 2/3 writable, 1/3 unavailable for 23 s, 0 accepted messages lost |
+| Redis standalone / Sentinel master | Rate-limit decisions fail briefly | Task state (Redis is not authoritative) | Sentinel promotion or local fallback bucket | Live lab: v1.6.0 0 5xx, Sentinel 5.95 s, proxy 6.96 s; v1.4.0 59 fallback requests; 2026-12-12 Sentinel failover 10 s |
+| Redis Cluster master | Slots on that master unavailable briefly | Task state | Replica promotion, `MOVED`/`ASK` handling | Local six-node harness with `CLUSTER FAILOVER FORCE`. Live lab 2026-12-13: replica promoted in 12 s (9 s during the soak), API stayed healthy |
 | PgBouncer | New DB connections fail on that node | Other nodes' poolers and the direct HAProxy path | Health check restart; connection retry | Local harness; live AWS traffic during the 2026-11-12 drills |
 | HAProxy | That node's API/DB/RabbitMQ entry point fails | Other nodes | Client/nginx retries another node | Live AWS drill: node3 HAProxy loss, nginx retried; 3 client failures in 720 |
 | API replica | In-flight requests fail | Durable task + idempotency rows | nginx/HAProxy rotates to another replica | Live AWS drill: 717/720 accepted, all accepted completed (2026-11-12) |
-| nginx (one node) | That node's TLS entry point fails | The other two nodes' nginx `:8443` endpoints and all per-node HAProxy listeners | Client retry; optional Route53 health checks remove the node | Per-node TLS harness; not yet measured as a full AWS node loss |
-| Worker | In-flight execution is redelivered | Execution row, lease, attempt history | Lease expiry + reaper; duplicate claim prevented | Unit/integration tests; live load test |
+| nginx (one node) | That node's TLS entry point fails | The other two nodes' nginx `:8443` endpoints and all per-node HAProxy listeners | Client retry; optional Route53 health checks remove the node | Per-node TLS harness; live lab 2026-12-12: 3/3 HTTPS endpoints restored after the container-level node loss (API ready in 20 s); 2026-12-13 instance termination: API ready in 38 s on the surviving nodes |
+| Worker | The unacked message is redelivered, but the next worker sees the execution still `running` and acks without running it | Execution row, lease, attempt history | Lease expiry (60 s) + reaper (every 15 s) re-dispatches the same execution; duplicate claim prevented | Unit/integration tests; live load test |
 | Coordinator | Timers/results pause | Outbox and timer rows | Another coordinator or restart drains them | Backpressure and relay tests |
-| Host / AZ | One third of the data plane | Quorum/majority on the remaining two nodes | Patroni/etcd/RabbitMQ majority | Measured 2026-12-12: PostgreSQL 17 s, API 20 s, RabbitMQ 24 s, rejoin 47 s; Spot lab is not production |
+| Host / AZ | One third of the data plane | Quorum/majority on the remaining two nodes | Patroni/etcd/RabbitMQ majority | Measured 2026-12-12 (all containers stopped on one node): PostgreSQL 17 s, API 20 s, RabbitMQ 24 s, rejoin 47 s. Measured 2026-12-13 (whole instance terminated): PostgreSQL 33 s, API 38 s, RabbitMQ 42 s, Redis slot owner 46 s. Spot lab is not production |
 
 **AWS validation status:** the v1.6.0 code was re-validated on a fresh three-node
 lab on 2026-11-12. That run exercised PostgreSQL primary loss, RabbitMQ
@@ -31,9 +33,13 @@ and 29/29 Prometheus targets up. The 2026-12-12 hardening run then measured
 per-node TLS, S3-backed WAL-G PITR (7 s restore), a quorum network partition
 (23 s minority window, zero accepted messages lost), Redis Sentinel failover
 (10 s), and full AZ loss (PostgreSQL 17 s, API 20 s, RabbitMQ 24 s, 47 s node
-rejoin), with 60 rules and 35/35 targets. Redis Cluster mode and a real pager
-delivery remain unmeasured. See the
-[test-8 evidence](../../screenshots/deployment/test-8/README.md) and the
+rejoin), with 60 rules and 35/35 targets. The 2026-12-13/14 test-9 run measured Redis
+Cluster failover (12 s; 9 s under load), a whole-instance termination, real
+PagerDuty/webhook delivery, a 15-minute soak (22,186 requests, 0.00 % failed), and
+PITR again after a rebuild (7 s). A real AZ outage, a multi-hour soak and Phase 7 in
+AWS remain unmeasured. See the
+[test-8 evidence](../../screenshots/deployment/test-8/README.md), the
+[test-9 evidence](../../screenshots/deployment/test-9/README.md), and the
 [drill README](../../deploy/ha-lab/drills/README.md).
 
 ## PostgreSQL failover
@@ -163,7 +169,7 @@ stateDiagram-v2
     running --> pending: worker dies, lease expires
     pending --> running: redelivery / reaper
     running --> completed: result within lease
-    running --> failed: max attempts or non-retryable
+    running --> failed: max attempts
 ```
 
 - A worker crash leaves a `running` execution with an expiring lease. The reaper
@@ -227,8 +233,9 @@ The deterministic local drill (`tests/pitr/`) restored the same base backup to t
 target times: target 1 returned 20 rows, target 2 returned 30 rows, and rows 31–40
 (after both targets) were absent. Both instances promoted. The current lab also
 deploys WAL-G to S3 and a base-backup timer; `deploy/ha-lab/drills/pitr-restore.sh`
-restores into a separate volume and measures time-to-queryable. That AWS measurement
-is not recorded yet. The procedure and design are in
+restores into a separate volume and measures time-to-queryable: 7 s on 2026-12-12 and
+7 s again after the 2026-12-14 rebuild, which also recovered a marker row from archived
+WAL. The procedure and design are in
 [06 — PostgreSQL, pooling, PITR](06-postgres-pooling-pitr.md#pitr) and the
 [restore runbook](../runbooks/failover.md#pitr-restore-validation-and-production-procedure).
 

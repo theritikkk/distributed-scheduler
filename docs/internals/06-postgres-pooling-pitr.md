@@ -232,7 +232,9 @@ The lab now deploys this path:
 **RPO / RTO:** with a synchronous standby, primary-loss RPO is 0. PITR RPO is
 bounded by the last archived WAL segment plus `archive_timeout`; RTO is the base
 restore plus WAL replay plus promotion. Record both in the incident checklist. The
-S3/WAL-G restore has not yet been measured in AWS from this tree.
+S3/WAL-G restore was measured in AWS: 7 s from restore start to a promoted, queryable
+instance on 2026-12-12 (test-8) and 7 s again on 2026-12-14 after a rebuild (test-9),
+when it also recovered a marker row written after the base backup.
 
 ### Local drill
 

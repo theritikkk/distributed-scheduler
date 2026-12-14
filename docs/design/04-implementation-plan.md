@@ -30,7 +30,7 @@ The program has five outcomes:
 
 ### Explicit non-goals
 
-- Exactly-once execution of arbitrary shell commands. That is impossible without
+- Exactly-once execution of arbitrary commands. That is impossible without
   idempotent commands; the platform can guarantee exactly-once **state transitions** and
   at-least-once **delivery**.
 - Multi-region active-active.
@@ -974,7 +974,7 @@ Phase 6 is deployed and validated in the lab:
 - A fresh three-node lab re-ran the v1.6.0 code on 2026-11-12 and exercised PgBouncer,
   nginx, quorum queue-leader loss, Redis Sentinel, and HA observability in AWS; the
   v1.5.0 PostgreSQL/PgBouncer path also passed (720/720 tasks, RPO 0).
-- The uncommitted 2026-12-11 hardening pass adds per-node nginx TLS, S3-backed WAL-G
+- The 2026-12-11 hardening pass (commit `884eafd`) adds per-node nginx TLS, S3-backed WAL-G
   PITR, optional Route53 DNS, PagerDuty/Slack routing, scoped AWS access, and operator
   drill scripts. The 2026-12-12 AWS run measured PITR restore, per-node TLS, Redis
   Sentinel, a quorum network partition, and container-level AZ loss. The 2026-12-13

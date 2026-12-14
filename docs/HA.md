@@ -52,7 +52,8 @@ Patroni/etcd, and a software load-balancer path instead of a managed NLB. The de
 The validation lab was destroyed after the v1.4.0 drills and again after the
 2026-11-12 re-validation to stop charges. A new lab was provisioned for the 2026-12-12
 test-8 run, then rebuilt for the 2026-12-13 test-9 run after the instance-termination
-drill; it was still running at capture. Redeploy it with
+drill. It was running while the evidence was captured and was destroyed, together with
+its artifact and PITR buckets, on 2026-12-14. Redeploy it with
 [`deploy/ha-lab/`](../deploy/ha-lab/README.md) to rerun the procedures; the measured
 results in the 2026-11-06 section are from the v1.4.0 run, the 2026-11-12 section is
 the v1.6.0 run, the 2026-12-12 rows are the test-8 hardening pass, and the 2026-12-13
@@ -66,6 +67,8 @@ termination, real notification delivery, and a soak. See
 
 For operational drills and recovery steps, see
 [failover runbook](runbooks/failover.md).
+
+![HA lab topology: three nodes across ap-south-1a/b/c](assets/diagrams/13-ha-lab.svg)
 
 ## Targets
 
@@ -207,8 +210,9 @@ Checklist:
       lifecycle-managed bucket and scoped instance-role policy; Patroni ships WAL with
       `archive_command`, and a systemd timer takes a base backup every 6 hours. A
       two-minute metrics timer keeps the backup-age and WAL-archive alerts current. The
-      restore path is exercised by `deploy/ha-lab/drills/pitr-restore.sh`; the AWS
-      restore result is not yet recorded.
+      restore path is exercised by `deploy/ha-lab/drills/pitr-restore.sh`; in AWS it
+      promoted a restored instance in 7 s on 2026-12-12 and again after the rebuild on
+      2026-12-14.
 - [x] Put PgBouncer in front of the primary. The lab runs one transaction-pooling
       PgBouncer per node on `:6432`; services connect through the local pooler and
       migrations stay direct on HAProxy `:5433`. Exercised in the 2026-11-12 AWS
@@ -228,8 +232,9 @@ Checklist:
       PgBouncer `:9127`, Redis `:9121`, nginx `:9113`, and node-exporter `:9100`; HA
       alert rules cover these signals plus backup age/attempt failures and WAL archiving.
 - [x] Run a restore drill and record the result in the failover runbook. The local
-      two-target PITR drill passed, and the S3/WAL-G restore script exists; the AWS
-      restore result is not yet recorded. The quarterly production drill remains an
+      two-target PITR drill passed, and the S3/WAL-G restore was measured in AWS: 7 s to
+      a promoted, queryable instance on 2026-12-12, and 7 s again on 2026-12-14, when the
+      restore also recovered a marker row written after the base backup. The quarterly production drill remains an
       operational commitment, not something the repository can prove.
 
 The scheduler writes task state, outbox rows, and materialized timer rows in one
@@ -294,7 +299,8 @@ queues that do not exist.
       protection; Prometheus also alerts on RabbitMQ alarms and partitions.
 - [x] Use a stable load balancer or connection endpoint; clients reconnect with jitter.
       The lab runs nginx on every node: HTTP `:8081` serves health and redirects, HTTPS
-      `:8443` terminates TLS and fronts the local HAProxy `:8080` (VPC-only). Set
+      `:8443` terminates TLS and balances across the three per-node HAProxy `:8080`
+      listeners (VPC-only). Set
       `route53_zone_id`/`api_dns_name` for a multivalue DNS endpoint with per-node health
       checks, or use an external NLB/ALB. There is no managed NLB in the lab.
 - [x] Test loss of one node: messages survive, consumers reconnect, and no duplicate
@@ -302,7 +308,8 @@ queues that do not exist.
 - [x] Test a network partition: quorum queues require a majority; document the pause.
       The local harness isolated one and then two brokers: the majority kept serving,
       the minority paused, and 160/160 messages were consumed exactly once after
-      recovery.
+      recovery. The 2026-12-12 AWS drill kept 2/3 brokers writable, left the 1/3
+      minority unavailable for 23 s, and lost zero accepted messages.
 - [x] Set intentional queue/message TTLs; do not let retry or due queues grow forever.
       Quorum declarations set `scheduler.due` 1 h / 10 deliveries,
       `scheduler.results` 7 d / 20, `scheduler.tasks` no TTL / 20, and the DLQ 14 d.
@@ -356,8 +363,9 @@ executions, or idempotency.
 ## Load balancers and replicas
 
 - API replicas are stateless; use a load balancer with health checks. The lab has no
-  managed NLB. nginx runs on all three nodes: `:8443` terminates TLS and proxies to the
-  local HAProxy `:8080`, which balances across the API replicas. `:8081` is health plus
+  managed NLB. nginx runs on all three nodes: `:8443` terminates TLS and balances (least
+  connections, one retry on the next upstream) across the three per-node HAProxy `:8080`
+  listeners, and each HAProxy health-checks and balances across the API replicas. `:8081` is health plus
   HTTPS redirect. The edge security group exposes only `:8081`/`:8443` on every node;
   HAProxy `:8080` is restricted to the VPC. Optional Route53 multivalue records provide
   a stable name with health checks. See [internals/08](internals/08-load-balancing.md).

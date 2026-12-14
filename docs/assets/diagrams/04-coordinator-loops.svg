@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 992 592" width="992" height="592" role="img" aria-label="Coordinator loops, each with what it reads and writes: outbox relay, timer poller, due consumer, result consumer, reaper, reconciliation and heartbeat checker, plus a backpressure gate that can pause the first four and reconciliation.">
+<title>Coordinator loops, each with what it reads and writes: outbox relay, timer poller, due consumer, result consumer, reaper, reconciliation and heartbeat checker, plus a backpressure gate that can pause the first four and reconciliation.</title>
+<style>
+svg{--plate:#ffffff;--card:#fbfbf2;--sea:#bfe3ee;--qf:#fde4f0;--ink:#13242e;--muted:#4b5d66;--route:#d6127e;--brown:#a8551b;--band:#eef6f8}
+@media (prefers-color-scheme:dark){svg{--plate:#10232c;--card:#16313d;--sea:#1b4a5b;--qf:#45182f;--ink:#e3edf0;--muted:#9db4bc;--route:#ff5aa8;--brown:#e39a5e;--band:#132e39}}
+text{fill:var(--ink);font:13px Overpass,"Segoe UI",Helvetica,Arial,sans-serif}
+.h{font-weight:700;font-size:14px}.s{font-size:12px;fill:var(--muted)}.m{font:12px "SFMono-Regular",Menlo,Consolas,monospace}
+.k{font-weight:700;font-size:13px;fill:var(--brown)}.c{text-anchor:middle}.e{text-anchor:end}
+.lb{font-size:12px;paint-order:stroke;stroke:var(--plate);stroke-width:5px;stroke-linejoin:round}.lr{fill:var(--route);font-weight:700}
+.bg{fill:var(--plate)}
+.b{fill:var(--card);stroke:var(--ink);stroke-width:1.3}.d{fill:var(--sea);stroke:var(--ink);stroke-width:1.3}
+.q{fill:var(--qf);stroke:var(--route);stroke-width:1.4}.n{fill:none;stroke:var(--brown);stroke-width:1.4;stroke-dasharray:5 4}
+.fr{fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:2 4}.bd{fill:var(--band)}
+.l,.l0,.r,.g,.g0,.x,.ret,.rr,.rail,.lf{fill:none}.l,.l0{stroke:var(--ink);stroke-width:1.4}
+.l,.ret,.x{marker-end:url(#ai)}.r{stroke:var(--route);stroke-width:2.6;marker-end:url(#ar)}.rail{stroke:var(--route);stroke-width:3}
+.rr{stroke:var(--route);stroke-width:2.2;stroke-dasharray:6 4;marker-end:url(#ar)}
+.g,.g0{stroke:var(--brown);stroke-width:1.6;stroke-dasharray:6 4}.g{marker-end:url(#ag)}
+.ret{stroke:var(--ink);stroke-width:1.2;stroke-dasharray:5 4}.x{stroke:var(--muted);stroke-width:1.2;stroke-dasharray:3 3}
+.lf{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 5}
+</style>
+<defs>
+<marker id="ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--ink)"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--route)"/></marker>
+<marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--brown)"/></marker>
+</defs>
+<rect class="bg" x="-16" y="-16" width="992" height="592" rx="14"/>
+<text class="k c" x="120" y="24">reads</text><text class="k c" x="480" y="24">loop · cadence</text><text class="k c" x="840" y="24">writes or publishes</text>
+<rect class="fr" x="300" y="34" width="360" height="516" rx="12"/><text class="s" x="316" y="56">coordinator process · metrics :9090</text>
+<path class="g0" d="M650 80V512M650 80H640M650 138H640M650 196H640M650 254H640M650 370H640M650 512H640"/>
+<rect class="d" x="20" y="70" width="200" height="44" rx="6"/><text class="h" x="34" y="89">outbox</text><text class="s" x="34" y="106">pending rows</text>
+<rect class="b" x="320" y="70" width="320" height="44" rx="8"/><text class="h" x="334" y="89">Outbox relay · every 1 s</text><text class="s" x="334" y="106">SKIP LOCKED · advisory lock · confirms</text>
+<rect class="d" x="740" y="70" width="200" height="44" rx="6"/><text class="h" x="754" y="89">scheduled_events</text><text class="s" x="754" y="106">or publish to a queue</text>
+<path class="r" d="M220 92H318"/><path class="r" d="M640 92H738"/>
+<rect class="d" x="20" y="128" width="200" height="44" rx="6"/><text class="h" x="34" y="147">scheduled_events</text><text class="s" x="34" y="164">available_at ≤ NOW()</text>
+<rect class="b" x="320" y="128" width="320" height="44" rx="8"/><text class="h" x="334" y="147">Timer poller · every 1 s</text><text class="s" x="334" y="164">publish with confirm, then mark published</text>
+<rect class="q" x="740" y="128" width="200" height="44" rx="22"/><text class="h" x="756" y="147">scheduler.due</text><text class="s" x="756" y="164">retries → scheduler.tasks</text>
+<path class="r" d="M220 150H318"/><path class="r" d="M640 150H738"/>
+<rect class="q" x="20" y="186" width="200" height="44" rx="22"/><text class="h c" x="120" y="213">scheduler.due</text>
+<rect class="b" x="320" y="186" width="320" height="44" rx="8"/><text class="h" x="334" y="205">Due consumer · main thread</text><text class="s" x="334" y="222">basic_get · lock task · insert slot</text>
+<rect class="d" x="740" y="186" width="200" height="44" rx="6"/><text class="h" x="754" y="205">task_executions</text><text class="s" x="754" y="222">+ outbox task.dispatch</text>
+<path class="r" d="M220 208H318"/><path class="r" d="M640 208H738"/>
+<rect class="q" x="20" y="244" width="200" height="44" rx="22"/><text class="h c" x="120" y="271">scheduler.results</text>
+<rect class="b" x="320" y="244" width="320" height="44" rx="8"/><text class="h" x="334" y="263">Result consumer</text><text class="s" x="334" y="280">basic_get · lease-guarded update</text>
+<rect class="d" x="740" y="244" width="200" height="44" rx="6"/><text class="h" x="754" y="263">executions · tasks</text><text class="s" x="754" y="280">+ next task.scheduled</text>
+<path class="r" d="M220 266H318"/><path class="r" d="M640 266H738"/>
+<rect class="d" x="20" y="302" width="200" height="44" rx="6"/><text class="h" x="34" y="321">task_executions</text><text class="s" x="34" y="338">lease expired · stale pending</text>
+<rect class="b" x="320" y="302" width="320" height="44" rx="8"/><text class="h" x="334" y="321">Reaper · every 15 s</text><text class="s" x="334" y="338">same execution → pending, re-dispatch</text>
+<rect class="d" x="740" y="302" width="200" height="44" rx="6"/><text class="h" x="754" y="321">outbox task.dispatch</text><text class="s" x="754" y="338">also prunes idempotency keys</text>
+<path class="l" d="M220 324H318"/><path class="l" d="M640 324H738"/>
+<rect class="d" x="20" y="360" width="200" height="44" rx="6"/><text class="h" x="34" y="379">tasks</text><text class="s" x="34" y="396">scheduled, past dispatch_at</text>
+<rect class="b" x="320" y="360" width="320" height="44" rx="8"/><text class="h" x="334" y="379">Reconciliation · 120 s ± 20 %</text><text class="s" x="334" y="396">safety net for lost wakeups</text>
+<rect class="q" x="740" y="360" width="200" height="44" rx="22"/><text class="h c" x="840" y="387">scheduler.due</text>
+<path class="l" d="M220 382H318"/><path class="l" d="M640 382H738"/>
+<rect class="d" x="20" y="418" width="200" height="44" rx="6"/><text class="h" x="34" y="437">workers</text><text class="s" x="34" y="454">last_heartbeat</text>
+<rect class="b" x="320" y="418" width="320" height="44" rx="8"/><text class="h" x="334" y="437">Heartbeat checker · every 30 s</text><text class="s" x="334" y="454">no heartbeat for 2 min</text>
+<rect class="d" x="740" y="418" width="200" height="44" rx="6"/><text class="h" x="754" y="437">workers.status</text><text class="s" x="754" y="454">= offline</text>
+<path class="l" d="M220 440H318"/><path class="l" d="M640 440H738"/>
+<rect class="b" x="20" y="490" width="200" height="44" rx="6"/><text class="h" x="34" y="509">queue depths · DB pool</text><text class="s" x="34" y="526">sampled every poll</text>
+<rect class="b" x="320" y="490" width="320" height="44" rx="8" style="stroke:var(--brown);stroke-width:2"/><text class="h" x="334" y="509">Backpressure gate</text><text class="s" x="334" y="526">pauses the bracketed loops</text>
+<path class="g" d="M220 512H318"/>
+</svg>

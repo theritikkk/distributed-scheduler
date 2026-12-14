@@ -28,6 +28,8 @@ components:
           type: string
         command_payload:
           type: object
+          description: The worker splits `command` on whitespace and runs it without a
+            shell.
           example: { "command": "echo hello" }
         schedule_type:
           type: string
@@ -168,6 +170,8 @@ paths:
                 password:
                   type: string
                   minLength: 8
+                  description: At least 8 characters with a digit, a lowercase letter, an
+                    uppercase letter, and one of ! @ $ % & *
       responses:
         '201':
           description: User created
@@ -286,6 +290,9 @@ paths:
                   maxLength: 255
                 command_payload:
                   type: object
+                  description: The worker splits `command` on whitespace and runs it
+                    without a shell, so pipes, redirects, quotes, globs and variable
+                    expansion are not interpreted.
                   example: { "command": "echo hello" }
                 schedule_type:
                   type: string
@@ -302,6 +309,9 @@ paths:
                   type: integer
                   minimum: 0
                   maximum: 3600
+                  description: Stable dispatch offset window, capped by MAX_JITTER_SEC
+                    (default 300). Stored always, applied to dispatch_at only when
+                    SCHEDULER_JITTER_ENABLED=true (default false).
                 jitter_policy:
                   type: string
                   enum: [none, stable]
@@ -352,6 +362,8 @@ paths:
           description: Task not found
     put:
       summary: Update task
+      description: Setting `status` to `cancelled` cancels the task and commits a
+        `task.cancelled` outbox event that cancels its pending timers.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id
@@ -404,6 +416,9 @@ paths:
           description: Task not found
     delete:
       summary: Delete task
+      description: Removes the task; its executions and attempts are deleted by
+        cascade. No `task.cancelled` event is written, so a pending timer is skipped by
+        the due consumer when it fires. Use PUT with `status` `cancelled` to cancel.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: id

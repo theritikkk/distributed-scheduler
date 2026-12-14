@@ -9,8 +9,8 @@ RabbitMQ instance.
 
 - [ ] For production, confirm automated backups and PITR are enabled and record the
       latest restore point. In the lab, WAL-G ships WAL and base backups to S3, and the
-      restore path is exercised by `deploy/ha-lab/drills/pitr-restore.sh`; the AWS
-      result is not yet recorded from this tree.
+      restore path is exercised by `deploy/ha-lab/drills/pitr-restore.sh` (7 s to a
+      promoted instance on 2026-12-12 and again on 2026-12-14).
 - [ ] Confirm the standby is synchronous (RPO 0) or record the async lag budget.
 - [ ] Confirm RabbitMQ has 3 nodes and quorum queues (after the TTL-delay replacement).
 - [ ] Confirm `SCHEDULED_EVENTS_ENABLED=true`, `OUTBOX_ENABLED=true`, and
@@ -454,7 +454,7 @@ PagerDuty Events API and an external HTTPS receiver, and PITR was revalidated on
 | 2026-12-13 | Instance termination: `TerminateInstances` on node3 (`i-0917aea7b1190b16f`) | PostgreSQL write **33 s**; API readiness **38 s**; RabbitMQ **42 s**; Redis slot-owner **46 s** | 0 (sync standby, 0 lag) | 2/3 RabbitMQ, 2/3 API, 2/3 etcd/Patroni survived; Patroni elected node1 leader with node2 sync standby; node3 was rebuilt with Terraform | One-time Spot cannot be stopped; termination deletes the root EBS volume |
 | 2026-12-13 | Alert delivery: critical to the real PagerDuty Events API v2, warning to an external HTTPS receiver, info to an external webhook | n/a | n/a | PagerDuty returned **HTTP 202**; Slack and default payloads plus the resolved lifecycle arrived at the receiver | No PagerDuty service tied to a human or Slack workspace; API/receiver path only |
 | 2026-12-13 | 15-minute soak: 10 VUs for 15 minutes, **20,167** tasks submitted, mid-run Redis Cluster failover | Redis failover **9 s**; 0 interrupted iterations | n/a | **22,186** HTTP requests, **0.00 %** failed, checks 44,372/44,372; p95 **47.8 ms**, p99 **64.3 ms** | Multi-hour soak still untested |
-| 2026-12-14 | PITR restore after rebuild: fresh `wal-test9c` prefix, marker task after the base backup, isolated restore | **7 s** to promoted and queryable | 0 for archived WAL | Base backup `base_000000010000000000000005`; marker row recovered; 13 public tables; `pg_is_in_recovery=false`; live cluster untouched | S3 remains the only copy after `terraform destroy` |
+| 2026-12-14 | PITR restore after rebuild: fresh `wal-test9c` prefix, marker task after the base backup, isolated restore | **7 s** to promoted and queryable | 0 for archived WAL | Base backup `base_000000010000000000000005`; marker row recovered; 13 public tables; `pg_is_in_recovery=false`; live cluster untouched | With the lab default `backup_force_destroy=true`, `terraform destroy` also deletes the PITR bucket; set it to `false` to keep backups |
 
 ### Final counts (v1.4.0 lab)
 
@@ -513,5 +513,5 @@ pending timers.
   **22,186** HTTP requests, **0.00 %** failed, **20,167** tasks submitted, p95
   **47.8 ms**, p99 **64.3 ms**, and a **9 s** failover. Multi-hour soak behavior
   is still untested.
-- Decide whether to keep the Spot-based lab running; destroy it when not needed to stop
-  charges.
+- The lab and both S3 buckets were destroyed with `terraform destroy` on 2026-12-14.
+  Recreate it with `terraform apply` and `deploy.sh` before rerunning any drill.
