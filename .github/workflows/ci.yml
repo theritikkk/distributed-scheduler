@@ -175,5 +175,5 @@ jobs:
         run: python scripts/migrate.py bootstrap
       - name: Show migration status
         run: python scripts/migrate.py status
-      - name: Test migration runner
-        run: pytest tests/migrations -q
+      - name: Test migration runner and soak verifier
+        run: pytest tests/migrations tests/load -q

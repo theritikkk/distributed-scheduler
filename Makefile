@@ -1,4 +1,4 @@
-.PHONY: build proto docker-up docker-down lint test alert-test alertmanager-test alert-delivery-test soak-test concurrency-test db-init migrate migrate-up migrate-bootstrap migrate-status migrate-baseline migrate-rollback migrate-create archive-data aws-preflight
+.PHONY: build proto docker-up docker-down lint test alert-test alertmanager-test alert-delivery-test soak-test soak-verify concurrency-test db-init migrate migrate-up migrate-bootstrap migrate-status migrate-baseline migrate-rollback migrate-create archive-data aws-preflight
 
 PYTHON ?= python3
 DATABASE_URL ?= postgresql://scheduler:scheduler_secret@localhost:5432/distributed_scheduler
@@ -52,6 +52,11 @@ soak-test:
 	@mkdir -p "$(or $(OUT_DIR),tests/load/results)"
 	BASE_URL="$(BASE_URL)" TOKEN="$(TOKEN)" VUS="$(or $(VUS),10)" DURATION="$(or $(DURATION),20m)" \
 		OUT_DIR="$(or $(OUT_DIR),tests/load/results)" k6 run tests/load/soak.js
+
+soak-verify:
+	@test -n "$(DATABASE_URL)" || (echo "DATABASE_URL is required" && exit 1)
+	DATABASE_URL="$(DATABASE_URL)" $(PYTHON) tests/load/verify_soak.py \
+		--summary "$(or $(OUT_DIR),tests/load/results)/soak-summary.json" --wait "$(or $(WAIT),600)"
 
 aws-preflight:
 	./scripts/aws-preflight.sh

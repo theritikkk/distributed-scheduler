@@ -3,6 +3,10 @@
 //   BASE_URL=https://<node>:8443 TOKEN=<jwt> k6 run tests/load/soak.js
 //   BASE_URL=... TOKEN=... VUS=10 DURATION=20m k6 run tests/load/soak.js
 //
+// Every task is named soak-<RUN_ID>-<vu>-<iteration>. RUN_ID defaults to the
+// start time and is written to the summary, so tests/load/verify_soak.py can
+// later count completed executions for exactly this run.
+//
 // The test submits one-time tasks and reads the task list. It is intentionally
 // slower than the short full-stack profile: a soak should expose leaks, queue
 // growth, and slow memory/connection drift over tens of minutes, not maximize
@@ -35,6 +39,7 @@ const BASE_URL = (__ENV.BASE_URL || 'http://localhost:3000').replace(/\/+$/, '')
 const TOKEN = __ENV.TOKEN;
 const DELAY_MS = Number(__ENV.DELAY_MS || 2000);
 const READ_EVERY = Number(__ENV.READ_EVERY || 10);
+const RUN_ID_PATTERN = /^[A-Za-z0-9-]{1,40}$/;
 
 if (!TOKEN) {
   throw new Error('Set TOKEN to a valid JWT before running this test.');
@@ -51,9 +56,17 @@ const authHeaders = {
   Authorization: `Bearer ${TOKEN}`,
 };
 
-function submitTask() {
+export function setup() {
+  const runId = __ENV.RUN_ID || `${Date.now()}`;
+  if (!RUN_ID_PATTERN.test(runId)) {
+    throw new Error('RUN_ID may contain only letters, digits and dashes (max 40).');
+  }
+  return { runId };
+}
+
+function submitTask(runId) {
   const payload = JSON.stringify({
-    task_name: `soak-${__VU}-${__ITER}-${Date.now()}`,
+    task_name: `soak-${runId}-${__VU}-${__ITER}`,
     command_payload: { command: 'echo soak' },
     schedule_type: 'one-time',
     next_execution_time: new Date(Date.now() + DELAY_MS).toISOString(),
@@ -98,8 +111,8 @@ function readTasks() {
   readFailed.add(!ok);
 }
 
-export default function () {
-  submitTask();
+export default function (data) {
+  submitTask(data.runId);
   if (READ_EVERY > 0 && __ITER % READ_EVERY === 0) {
     readTasks();
   }
@@ -111,6 +124,7 @@ function summaryText(data) {
   const line = (name, value) => `  ${name.padEnd(26)} ${value}`;
   return [
     'soak summary',
+    line('run_id', data.setup_data?.runId ?? 'unknown'),
     line('http_reqs', m.http_reqs?.values?.count ?? 0),
     line('http_req_failed', `${((m.http_req_failed?.values?.rate ?? 0) * 100).toFixed(2)}%`),
     line('http_req_duration p95', `${(m.http_req_duration?.values?.['p(95)'] ?? 0).toFixed(1)} ms`),
@@ -128,8 +142,13 @@ export function handleSummary(data) {
   if (__ENV.OUT_DIR) {
     out.push([`${__ENV.OUT_DIR}/soak-summary.json`, JSON.stringify(data, null, 2)]);
   }
+  const runId = data.setup_data?.runId;
+  const next = runId
+    ? `\nverify completion: python3 tests/load/verify_soak.py --summary <OUT_DIR>/soak-summary.json\n` +
+      `  (or --run-id ${runId} --expected ${data.metrics.task_submitted?.values?.count ?? 0})\n`
+    : '';
   return Object.fromEntries([
     ...out,
-    ['stdout', `${summaryText(data)}\n`],
+    ['stdout', `${summaryText(data)}\n${next}`],
   ]);
 }
