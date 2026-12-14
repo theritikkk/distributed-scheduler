@@ -64,6 +64,17 @@ const limiterDeps: LimiterFactoryDeps = {
   fallbackRps: config.rateLimitFallbackRps,
 };
 
+/**
+ * Every ingress shard is one shared bucket under this prefix. The client
+ * address only picks the shard, so the sum of all shards caps total traffic.
+ */
+export const GLOBAL_INGRESS_BUCKET_PREFIX = 'rl:global:ingress';
+
+/** Routing key for the ingress limiter: chooses the shard, not the bucket. */
+export function ingressRoutingKey(req: Request): string {
+  return hashKey(clientIp(req));
+}
+
 function buildIngressLimiter(): RateLimiter {
   const shardCount = Math.max(1, config.globalIngressShards);
   const capacityPerShard = Math.max(
@@ -93,7 +104,11 @@ function buildIngressLimiter(): RateLimiter {
     ),
   );
   rateLimitShards.set({ scope: 'global:ingress' }, shardCount);
-  return new ShardedRateLimiter(shards, config.globalIngressBurst);
+  return new ShardedRateLimiter(
+    shards,
+    config.globalIngressBurst,
+    GLOBAL_INGRESS_BUCKET_PREFIX,
+  );
 }
 
 const disabledMiddleware: RequestHandler = (_req, _res, next) => {
@@ -119,9 +134,9 @@ export const ingressRateLimit: RequestHandler = config.rateLimitEnabled
   ? rateLimitMiddleware({
       limiter: ingressLimiter,
       scope: 'global:ingress',
-      // Hashing the client address spreads one logical global limit across
-      // shards instead of sending every request to a single hot Redis key.
-      key: (req) => `rl:global:ingress:${hashKey(clientIp(req))}`,
+      // The client hash picks one of the shared shard buckets, spreading one
+      // global budget across Redis keys instead of a single hot key.
+      key: ingressRoutingKey,
       mode: config.rateLimitMode,
     })
   : disabledMiddleware;

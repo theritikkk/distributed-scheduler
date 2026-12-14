@@ -11,9 +11,14 @@ export function shardHash(value: string): number {
 }
 
 /**
- * Spread one logical limiter across N Redis keys. Each shard has capacity/N
- * and refill/N; a request is routed by hash(key) so a client stays on one
- * shard while the aggregate key load is spread across Redis slots.
+ * Spread one logical limiter across N shared buckets. Each shard has
+ * capacity/N and refill/N and is stored under `${bucketPrefix}:shard:${i}`.
+ *
+ * The caller's key (for example a hash of the client address) only chooses
+ * the shard: a client always lands on the same shard, different clients are
+ * spread across shards, and every client that maps to a shard draws from the
+ * same bucket. The sum of all shards therefore bounds total traffic at the
+ * configured capacity, and one client is bounded at capacity/N.
  *
  * The reported remaining count is the selected shard's remaining count, which
  * is conservative because other shards may still have tokens.
@@ -22,10 +27,14 @@ export class ShardedRateLimiter implements RateLimiter {
   constructor(
     private readonly shards: RateLimiter[],
     private readonly totalCapacity: number,
+    private readonly bucketPrefix: string,
     private readonly hash: (value: string) => number = shardHash,
   ) {
     if (shards.length === 0) {
       throw new Error('ShardedRateLimiter requires at least one shard');
+    }
+    if (!bucketPrefix) {
+      throw new Error('ShardedRateLimiter requires a bucket prefix');
     }
   }
 
@@ -33,10 +42,15 @@ export class ShardedRateLimiter implements RateLimiter {
     return this.shards.length;
   }
 
-  async consume(key: string, cost = 1): Promise<LimitDecision> {
-    const index = this.hash(key) % this.shards.length;
+  /** Index of the shard that serves this routing key. */
+  shardFor(routingKey: string): number {
+    return this.hash(routingKey) % this.shards.length;
+  }
+
+  async consume(routingKey: string, cost = 1): Promise<LimitDecision> {
+    const index = this.shardFor(routingKey);
     const decision = await this.shards[index].consume(
-      `${key}:shard:${index}`,
+      `${this.bucketPrefix}:shard:${index}`,
       cost,
     );
     return {

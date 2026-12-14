@@ -46,21 +46,21 @@ function quota(overrides: Partial<TenantQuota> = {}): TenantQuota {
 }
 
 describe('ShardedRateLimiter', () => {
-  it('routes a key deterministically to one shard and suffixes the Redis key', async () => {
+  it('routes a key deterministically to one shard and uses the shared shard bucket', async () => {
     const shards = [
       new RecordingLimiter(),
       new RecordingLimiter(),
       new RecordingLimiter(),
       new RecordingLimiter(),
     ];
-    const limiter = new ShardedRateLimiter(shards, 400);
+    const limiter = new ShardedRateLimiter(shards, 400, 'rl:global:ingress');
     const expected = shardHash('client-a') % shards.length;
 
     const result = await limiter.consume('client-a');
 
     expect(result.limit).toBe(400);
     expect(shards[expected].keys).toEqual([
-      `client-a:shard:${expected}`,
+      `rl:global:ingress:shard:${expected}`,
     ]);
     for (let index = 0; index < shards.length; index += 1) {
       if (index !== expected) {
@@ -74,17 +74,62 @@ describe('ShardedRateLimiter', () => {
       new RecordingLimiter(decision({ remaining: 3 })),
       new RecordingLimiter(decision({ remaining: 7 })),
     ];
-    const limiter = new ShardedRateLimiter(shards, 100, () => 1);
+    const limiter = new ShardedRateLimiter(shards, 100, 'rl:test', () => 1);
 
     const result = await limiter.consume('client-b');
 
     expect(result.limit).toBe(100);
     expect(result.remaining).toBe(7);
-    expect(shards[1].keys).toEqual(['client-b:shard:1']);
+    expect(shards[1].keys).toEqual(['rl:test:shard:1']);
   });
 
-  it('requires at least one shard', () => {
-    expect(() => new ShardedRateLimiter([], 10)).toThrow(/at least one/);
+  it('never puts the routing key into the bucket key', async () => {
+    const shards = [new RecordingLimiter(), new RecordingLimiter()];
+    const limiter = new ShardedRateLimiter(shards, 10, 'rl:global:ingress');
+
+    for (const client of ['10.0.0.1', '10.0.0.2', '10.0.0.3', '10.0.0.4']) {
+      await limiter.consume(client);
+    }
+
+    const keys = [...shards[0].keys, ...shards[1].keys];
+    expect(keys).toHaveLength(4);
+    for (const key of keys) {
+      expect(key).toMatch(/^rl:global:ingress:shard:[01]$/);
+    }
+  });
+
+  it('caps the total across many clients at the configured capacity', async () => {
+    const deps = {
+      redis: null,
+      breaker: new CircuitBreaker(1, 1_000, 10_000),
+      timeoutMs: 50,
+      fallbackRps: 1_000,
+    };
+    // Four shards of two tokens each: eight tokens in total, refilling slowly.
+    const shards = Array.from({ length: 4 }, () =>
+      createLimiter('global:ingress', 2, 0.001, deps, {
+        capacity: 2,
+        refillPerSec: 0.001,
+      }),
+    );
+    const limiter = new ShardedRateLimiter(shards, 8, 'rl:global:ingress');
+
+    let allowed = 0;
+    for (let client = 0; client < 200; client += 1) {
+      const result = await limiter.consume(`client-${client}`);
+      if (result.allowed) {
+        allowed += 1;
+      }
+    }
+
+    expect(allowed).toBe(8);
+  });
+
+  it('requires at least one shard and a bucket prefix', () => {
+    expect(() => new ShardedRateLimiter([], 10, 'rl:x')).toThrow(/at least one/);
+    expect(
+      () => new ShardedRateLimiter([new RecordingLimiter()], 10, ''),
+    ).toThrow(/bucket prefix/);
   });
 });
 
