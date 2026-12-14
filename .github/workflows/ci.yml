@@ -138,7 +138,7 @@ jobs:
         run: psql "$DATABASE_URL" -f database/init.sql
       - name: Test with coverage
         working-directory: worker
-        run: python -m pytest tests -q --cov=main --cov=config --cov=metrics --cov=rabbit_topology --cov=db_pool --cov=outbox --cov-fail-under=60
+        run: python -m pytest tests -q --cov=main --cov=config --cov=metrics --cov=rabbit_topology --cov=db_pool --cov=outbox --cov=sandbox --cov=http_task --cov=errors --cov-fail-under=60
       - name: Import smoke test
         working-directory: worker
         run: python -c "from main import get_db_conn, register_worker, execute_task; from db_pool import WorkerDbPool; print('ok')"
