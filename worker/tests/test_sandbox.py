@@ -89,11 +89,11 @@ def test_wrap_argv_is_a_no_op_without_limits() -> None:
     assert wrap_argv(["echo", "hi"], CommandLimits()) == ["echo", "hi"]
 
 
-def test_wrap_argv_runs_the_shim_in_isolated_mode() -> None:
+def test_wrap_argv_runs_the_shim_isolated_and_without_site() -> None:
     wrapped = wrap_argv(["echo", "hi"], CommandLimits(cpu_sec=5, max_file_mb=1))
-    assert wrapped[:3] == [sys.executable, "-I", wrapped[2]]
-    assert wrapped[2].endswith("limits_exec.py")
-    assert wrapped[3:] == ["5", "0", "0", "1", "--", "echo", "hi"]
+    assert wrapped[:3] == [sys.executable, "-I", "-S"]
+    assert wrapped[3].endswith("limits_exec.py")
+    assert wrapped[4:] == ["5", "0", "0", "1", "--", "echo", "hi"]
 
 
 def test_missing_executable_reports_command_not_found(monkeypatch) -> None:

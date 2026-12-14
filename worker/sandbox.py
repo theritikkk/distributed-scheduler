@@ -99,6 +99,7 @@ def wrap_argv(argv: list[str], limits: CommandLimits) -> list[str]:
     return [
         sys.executable,
         "-I",
+        "-S",
         str(LIMITS_SHIM),
         str(limits.cpu_sec),
         str(limits.memory_mb),
