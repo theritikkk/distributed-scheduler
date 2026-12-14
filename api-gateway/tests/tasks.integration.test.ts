@@ -575,6 +575,53 @@ describeWithDatabase('task API with PostgreSQL', () => {
     );
   });
 
+  it('evaluates cron in the task time zone and rejects unknown zones', async () => {
+    const created = await request(app)
+      .post('/api/v1/tasks')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        task_name: 'kolkata morning',
+        command_payload: { command: 'echo tz' },
+        schedule_type: 'recurring',
+        cron_expression: '0 9 * * *',
+        timezone: 'Asia/Kolkata',
+        jitter_seconds: 0,
+      });
+
+    expect(created.status).toBe(201);
+    expect(created.body.timezone).toBe('Asia/Calcutta');
+    const next = new Date(created.body.next_execution_time);
+    expect([next.getUTCHours(), next.getUTCMinutes()]).toEqual([3, 30]);
+
+    const moved = await request(app)
+      .put(`/api/v1/tasks/${created.body.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ timezone: 'America/New_York' });
+    expect(moved.status).toBe(200);
+    expect(moved.body.timezone).toBe('America/New_York');
+    const local = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York',
+      hourCycle: 'h23',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(moved.body.next_execution_time));
+    expect(local).toBe('09:00');
+
+    for (const timezone of ['+05:30', 'Mars/Olympus_Mons', 42]) {
+      const bad = await request(app)
+        .post('/api/v1/tasks')
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          task_name: 'bad tz',
+          command_payload: { command: 'echo tz' },
+          schedule_type: 'recurring',
+          cron_expression: '0 9 * * *',
+          timezone,
+        });
+      expect(bad.status).toBe(400);
+    }
+  });
+
   it('lists tasks for the authenticated user', async () => {
     const response = await request(app)
       .get('/api/v1/tasks')

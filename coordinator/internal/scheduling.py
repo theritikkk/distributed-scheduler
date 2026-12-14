@@ -8,6 +8,8 @@ from __future__ import annotations
 import hashlib
 import logging
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from croniter import croniter  # type: ignore[import-untyped]
 
@@ -53,31 +55,62 @@ def compute_dispatch_at(
     return base + timedelta(seconds=stable_offset(task_id, window))
 
 
-def cron_period_seconds(cron_expression: str, base: datetime) -> int:
+@lru_cache(maxsize=256)
+def _zone(name: str) -> ZoneInfo | None:
+    if name in ("", "UTC"):
+        return None
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        logger.warning("unknown timezone %r; evaluating cron in UTC", name)
+        return None
+
+
+def cron_period_seconds(
+    cron_expression: str, base: datetime, tz: str = "UTC"
+) -> int:
     """Return the gap from one cron occurrence to the next after ``base``."""
     try:
-        first = next_cron(base, cron_expression)
-        second = next_cron(first, cron_expression)
+        first = next_cron(base, cron_expression, tz)
+        second = next_cron(first, cron_expression, tz)
         return max(1, int((second - first).total_seconds()))
     except Exception:
         return 60
 
 
-def next_cron(base: datetime, cron_expression: str) -> datetime:
-    """Return the next cron occurrence after ``base`` in UTC."""
+def next_cron(base: datetime, cron_expression: str, tz: str = "UTC") -> datetime:
+    """Return the next cron occurrence strictly after ``base``, in UTC.
+
+    Cron fields match the wall clock of ``tz``. Local times are mapped with
+    fold=0 (PEP 495), as api-gateway/src/scheduling.ts does: a time skipped by
+    a spring-forward change keeps the earlier offset (02:30 becomes 03:30), and
+    a repeated time resolves to its first occurrence.
+    """
     base = as_utc(base) or base
+    zone = _zone(tz)
     try:
-        candidate = croniter(cron_expression, base).get_next(datetime)
+        if zone is None:
+            candidate = croniter(cron_expression, base).get_next(datetime)
+            return as_utc(candidate) or candidate
+        wall = base.astimezone(zone).replace(tzinfo=None)
+        iterator = croniter(cron_expression, wall)
+        for _ in range(_MAX_MISSED_SLOT_ADVANCES):
+            local = iterator.get_next(datetime)
+            instant = local.replace(tzinfo=zone).astimezone(timezone.utc)
+            if instant > base:
+                return instant
     except Exception:
         logger.warning("invalid cron expression %r; using a one-minute fallback", cron_expression)
         return base + timedelta(minutes=1)
-    return as_utc(candidate) or candidate
+    logger.error("cron %r found no future time in %s; using now+1m", cron_expression, tz)
+    return base + timedelta(minutes=1)
 
 
 def next_future_cron_slot(
     cron_expression: str,
     scheduled_for: datetime,
     now: datetime,
+    tz: str = "UTC",
 ) -> datetime:
     """Advance the base cron sequence until the next slot is in the future.
 
@@ -86,12 +119,12 @@ def next_future_cron_slot(
     """
     scheduled_for = as_utc(scheduled_for) or scheduled_for
     now = as_utc(now) or now
-    candidate = next_cron(scheduled_for, cron_expression)
+    candidate = next_cron(scheduled_for, cron_expression, tz)
 
     for _ in range(_MAX_MISSED_SLOT_ADVANCES):
         if candidate > now:
             return candidate
-        candidate = next_cron(candidate, cron_expression)
+        candidate = next_cron(candidate, cron_expression, tz)
 
     logger.error(
         "cron %r did not advance past now after %s attempts; using now+1m",
@@ -110,9 +143,10 @@ def next_run_for_task(
     jitter_policy: str,
     *,
     jitter_enabled: bool,
+    tz: str = "UTC",
 ) -> tuple[datetime, datetime]:
     """Return ``(next_base_slot, next_dispatch_at)`` for a recurring task."""
-    base_next = next_future_cron_slot(cron_expression, scheduled_for, now)
+    base_next = next_future_cron_slot(cron_expression, scheduled_for, now, tz)
     effective_jitter = (
         0
         if jitter_policy == "none" or not jitter_enabled
@@ -122,7 +156,7 @@ def next_run_for_task(
         base_next,
         task_id,
         effective_jitter,
-        cron_period_seconds(cron_expression, base_next),
+        cron_period_seconds(cron_expression, base_next, tz),
         enabled=jitter_enabled,
     )
     return base_next, dispatch_at

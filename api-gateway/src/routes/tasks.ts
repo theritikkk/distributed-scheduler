@@ -24,9 +24,11 @@ import { publishScheduleWakeup } from '../queue';
 import { admissionMiddleware } from '../rate-limit/admission';
 import { taskCreationRateLimit } from '../rate-limit';
 import {
+  TimeZoneError,
   computeDispatchAt,
   cronPeriodSeconds,
   isValidCronExpression,
+  normalizeTimeZone,
   parseCronNext,
 } from '../scheduling';
 
@@ -47,6 +49,7 @@ const TASK_COLUMNS = [
   'dispatch_at',
   'jitter_seconds',
   'jitter_policy',
+  'timezone',
   'status',
   'created_at',
   'updated_at',
@@ -99,6 +102,21 @@ function resolveJitter(
   };
 }
 
+function resolveTimeZone( requested: unknown ): string {
+  if( requested === undefined || requested === null ) {
+    return 'UTC';
+  }
+  try {
+    return normalizeTimeZone( String( requested ) );
+  }
+  catch( e ) {
+    if( e instanceof TimeZoneError ) {
+      throw new AppError( 400, e.message );
+    }
+    throw e;
+  }
+}
+
 function scheduleBase(
   taskId: string,
   scheduleType: string,
@@ -106,6 +124,7 @@ function scheduleBase(
   nextExecutionTime: string | Date | null | undefined,
   jitterSeconds: number,
   jitterPolicy: 'none' | 'stable',
+  timeZone = 'UTC',
 ): {
   nextExecutionTime: Date;
   dispatchAt: Date;
@@ -124,8 +143,8 @@ function scheduleBase(
       throw new AppError( 400, 'cron_expression must be a valid 5-field cron expression' );
     }
 
-    base = parseCronNext( cronExpression );
-    periodSeconds = cronPeriodSeconds( cronExpression, base );
+    base = parseCronNext( cronExpression, new Date(), timeZone );
+    periodSeconds = cronPeriodSeconds( cronExpression, base, timeZone );
   }
   else {
     if( !nextExecutionTime ) {
@@ -209,6 +228,8 @@ tasksRouter.post(
 
     body('jitter_policy').optional().isIn( jitterPolicies ),
 
+    body('timezone').optional().isString().withMessage( 'timezone must be a string' ),
+
   ],
   runValidation,
   taskCreationRateLimit,
@@ -226,6 +247,7 @@ tasksRouter.post(
         req.body.jitter_policy,
         schedule_type,
       );
+      const timeZone = resolveTimeZone( req.body.timezone );
 
       // The ID is generated before insert so the stable jitter offset can be
       // computed from the same identity the database stores.
@@ -237,6 +259,7 @@ tasksRouter.post(
         next_execution_time,
         jitterSeconds,
         jitterPolicy,
+        timeZone,
       );
 
       let idempotencyKey: string | undefined;
@@ -279,9 +302,9 @@ tasksRouter.post(
 
       const insertSql = `INSERT INTO tasks (
            id, user_id, task_name, command_payload, schedule_type, cron_expression,
-           next_execution_time, dispatch_at, jitter_seconds, jitter_policy, status
+           next_execution_time, dispatch_at, jitter_seconds, jitter_policy, timezone, status
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'scheduled')
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'scheduled')
          RETURNING ${TASK_COLUMNS}`;
       const insertValues = [
         taskId,
@@ -294,6 +317,7 @@ tasksRouter.post(
         schedule.dispatchAt,
         schedule.jitterSeconds,
         schedule.jitterPolicy,
+        timeZone,
       ];
 
       let task: Record<string, unknown>;
@@ -585,6 +609,7 @@ tasksRouter.put(
       .withMessage( `jitter_seconds must be an integer between 0 and ${config.maxJitterSec}` )
       .toInt(),
     body('jitter_policy').optional().isIn(jitterPolicies),
+    body('timezone').optional().isString().withMessage( 'timezone must be a string' ),
     body('status').optional().isIn( ['pending', 'scheduled', 'cancelled'] ),
   ],
   
@@ -633,6 +658,10 @@ tasksRouter.put(
           : existing.jitter_policy,
         scheduleType,
       );
+      const timeZone =
+        req.body.timezone !== undefined
+          ? resolveTimeZone( req.body.timezone )
+          : String( existing.timezone ?? 'UTC' );
 
       const scheduleKeys = [
         'schedule_type',
@@ -640,6 +669,7 @@ tasksRouter.put(
         'next_execution_time',
         'jitter_seconds',
         'jitter_policy',
+        'timezone',
       ];
       const scheduleChanged = scheduleKeys.some(
         (key) => req.body[key] !== undefined
@@ -658,7 +688,8 @@ tasksRouter.put(
           // but is not trusted.
           const scheduleChangedShape =
             req.body.schedule_type !== undefined ||
-            req.body.cron_expression !== undefined;
+            req.body.cron_expression !== undefined ||
+            req.body.timezone !== undefined;
           baseInput = scheduleChangedShape
             ? undefined
             : existing.next_execution_time;
@@ -669,8 +700,8 @@ tasksRouter.put(
 
           const base = baseInput
             ? new Date( baseInput )
-            : parseCronNext( cronExpression );
-          const periodSeconds = cronPeriodSeconds( cronExpression, base );
+            : parseCronNext( cronExpression, new Date(), timeZone );
+          const periodSeconds = cronPeriodSeconds( cronExpression, base, timeZone );
           const appliedJitter = config.schedulerJitterEnabled ? jitterSeconds : 0;
 
           schedule = {
@@ -705,6 +736,7 @@ tasksRouter.put(
             baseInput,
             jitterSeconds,
             jitterPolicy,
+            timeZone,
           );
         }
       }
@@ -728,7 +760,7 @@ tasksRouter.put(
 
       if( schedule ) {
         updates.push(
-          `schedule_type = $${i}, cron_expression = $${i + 1}, next_execution_time = $${i + 2}, dispatch_at = $${i + 3}, jitter_seconds = $${i + 4}, jitter_policy = $${i + 5}`
+          `schedule_type = $${i}, cron_expression = $${i + 1}, next_execution_time = $${i + 2}, dispatch_at = $${i + 3}, jitter_seconds = $${i + 4}, jitter_policy = $${i + 5}, timezone = $${i + 6}`
         );
         values.push(
           scheduleType,
@@ -737,8 +769,9 @@ tasksRouter.put(
           schedule.dispatchAt,
           schedule.jitterSeconds,
           schedule.jitterPolicy,
+          timeZone,
         );
-        i += 6;
+        i += 7;
       }
 
       if( updates.length === 0 ) {

@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     dispatch_at TIMESTAMPTZ NOT NULL,
     jitter_seconds INTEGER NOT NULL DEFAULT 0,
     jitter_policy VARCHAR(10) NOT NULL DEFAULT 'stable',
+    timezone TEXT NOT NULL DEFAULT 'UTC',
     status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'scheduled', 'running', 'completed', 'failed', 'cancelled')),
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
@@ -34,7 +35,10 @@ CREATE TABLE IF NOT EXISTS tasks (
     CONSTRAINT tasks_jitter_seconds_range CHECK (jitter_seconds BETWEEN 0 AND 3600),
     CONSTRAINT tasks_jitter_policy_valid CHECK (jitter_policy IN ('none', 'stable')),
     CONSTRAINT tasks_jitter_policy_none_zero CHECK (jitter_policy <> 'none' OR jitter_seconds = 0),
-    CONSTRAINT tasks_dispatch_at_not_before_next CHECK (dispatch_at >= next_execution_time)
+    CONSTRAINT tasks_dispatch_at_not_before_next CHECK (dispatch_at >= next_execution_time),
+    CONSTRAINT tasks_timezone_format CHECK (
+        timezone ~ '^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$' AND length(timezone) <= 64
+    )
 );
 
 CREATE INDEX idx_tasks_user_id ON tasks(user_id);

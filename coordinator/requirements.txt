@@ -1,6 +1,8 @@
 psycopg2-binary>=2.9.9
 pika>=1.3.2
 croniter>=2.0.0
+# IANA time zones for per-task cron schedules; slim images ship no zoneinfo.
+tzdata>=2024.1
 prometheus_client
 requests>=2.31.0
 # Optional tracing. The service runs without these; OTEL_ENABLED=true requires

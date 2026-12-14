@@ -136,7 +136,7 @@ def apply_result(
         cur.execute(
             """
             SELECT schedule_type, cron_expression, jitter_seconds,
-                   jitter_policy, status
+                   jitter_policy, status, timezone
             FROM tasks
             WHERE id = %s
             FOR UPDATE
@@ -147,7 +147,14 @@ def apply_result(
         if not task_row:
             return ResultApplication(True, task_id, execution_id, status)
 
-        schedule_type, cron_expr, jitter_seconds, jitter_policy, task_status = task_row
+        (
+            schedule_type,
+            cron_expr,
+            jitter_seconds,
+            jitter_policy,
+            task_status,
+            task_timezone,
+        ) = task_row
         task_cancelled = task_status == "cancelled"
 
         if not task_cancelled:
@@ -189,6 +196,7 @@ def apply_result(
                 int(jitter_seconds or 0),
                 str(jitter_policy or "stable"),
                 jitter_enabled=jitter_enabled,
+                tz=str(task_timezone or "UTC"),
             )
 
             cur.execute(
@@ -206,7 +214,9 @@ def apply_result(
                 next_run = None
                 next_dispatch_at = None
             elif next_run is not None:
-                period = cron_period_seconds(cron_expr, scheduled_for)
+                period = cron_period_seconds(
+                    cron_expr, scheduled_for, str(task_timezone or "UTC")
+                )
                 drift = max(
                     0.0,
                     (next_run - scheduled_for).total_seconds() - period,

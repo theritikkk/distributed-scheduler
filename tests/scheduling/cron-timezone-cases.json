@@ -1,0 +1,91 @@
+{
+  "description": "Shared cron + time zone cases. The API (scheduling.ts) and the coordinator (scheduling.py) must both produce `expected`: each entry is the next occurrence strictly after the previous one, starting after `after`.",
+  "cases": [
+    {
+      "cron": "30 2 * * *",
+      "timezone": "America/New_York",
+      "after": "2026-03-07T12:00:00Z",
+      "expected": [
+        "2026-03-08T07:30:00Z",
+        "2026-03-09T06:30:00Z",
+        "2026-03-10T06:30:00Z"
+      ],
+      "why": "spring-forward: 02:30 does not exist on Mar 8 and runs at 03:30 EDT"
+    },
+    {
+      "cron": "30 1 * * *",
+      "timezone": "America/New_York",
+      "after": "2026-10-31T12:00:00Z",
+      "expected": [
+        "2026-11-01T05:30:00Z",
+        "2026-11-02T06:30:00Z"
+      ],
+      "why": "fall-back: 01:30 happens twice on Nov 1 and runs once, at 01:30 EDT"
+    },
+    {
+      "cron": "*/30 * * * *",
+      "timezone": "America/New_York",
+      "after": "2026-11-01T04:45:00Z",
+      "expected": [
+        "2026-11-01T05:00:00Z",
+        "2026-11-01T05:30:00Z",
+        "2026-11-01T07:00:00Z",
+        "2026-11-01T07:30:00Z"
+      ],
+      "why": "fall-back: a sub-hourly schedule pauses for the repeated hour"
+    },
+    {
+      "cron": "*/30 * * * *",
+      "timezone": "America/New_York",
+      "after": "2026-03-08T06:45:00Z",
+      "expected": [
+        "2026-03-08T07:00:00Z",
+        "2026-03-08T07:30:00Z",
+        "2026-03-08T08:00:00Z"
+      ],
+      "why": "spring-forward: the skipped hour collapses into 03:00 EDT"
+    },
+    {
+      "cron": "0 9 * * 1-5",
+      "timezone": "Asia/Calcutta",
+      "after": "2026-12-15T00:00:00Z",
+      "expected": [
+        "2026-12-15T03:30:00Z",
+        "2026-12-16T03:30:00Z",
+        "2026-12-17T03:30:00Z"
+      ],
+      "why": "no DST: 09:00 IST on weekdays"
+    },
+    {
+      "cron": "0 2 * * *",
+      "timezone": "Australia/Lord_Howe",
+      "after": "2026-10-03T00:00:00Z",
+      "expected": [
+        "2026-10-03T15:30:00Z",
+        "2026-10-04T15:00:00Z",
+        "2026-10-05T15:00:00Z"
+      ],
+      "why": "a 30-minute DST shift (Oct 4 02:00 -> 02:30)"
+    },
+    {
+      "cron": "30 1 * * *",
+      "timezone": "Europe/London",
+      "after": "2026-03-28T12:00:00Z",
+      "expected": [
+        "2026-03-29T01:30:00Z",
+        "2026-03-30T00:30:00Z"
+      ],
+      "why": "spring-forward in London: 01:30 runs at 02:30 BST"
+    },
+    {
+      "cron": "0 * * * *",
+      "timezone": "UTC",
+      "after": "2026-12-15T10:15:00Z",
+      "expected": [
+        "2026-12-15T11:00:00Z",
+        "2026-12-15T12:00:00Z"
+      ],
+      "why": "UTC fast path"
+    }
+  ]
+}

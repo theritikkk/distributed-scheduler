@@ -1,0 +1,2 @@
+ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_timezone_format;
+ALTER TABLE tasks DROP COLUMN IF EXISTS timezone;
