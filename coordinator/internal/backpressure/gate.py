@@ -83,9 +83,11 @@ class BackpressureGate:
             return True
 
         if consumer == "result" and decision.state == "paused":
-            # Results must drain unless the DB or result queue itself is the
-            # bottleneck. A task backlog alone must not stop result processing.
-            if not ({"db_pool", "db_waiters", "result_depth"} & set(decision.reasons)):
+            # Results must drain unless the database is the bottleneck: applying
+            # a result is a database write. A deep result queue is drained, not
+            # paused; pausing it here left the queue full and the coordinator
+            # paused forever (tests/scenarios/result_backlog.py).
+            if not ({"db_pool", "db_waiters"} & set(decision.reasons)):
                 return True
 
         if consumer == "reconciliation":

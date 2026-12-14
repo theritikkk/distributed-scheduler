@@ -125,6 +125,22 @@ def test_enforce_gate_blocks_due_dispatch_and_lets_results_drain():
     assert gate.allow("result") is True
 
 
+def test_result_backlog_pauses_dispatch_but_keeps_results_draining():
+    gate = _gate("enforce", {"scheduler.tasks": 0, "scheduler.results": 500})
+    gate.allow("due")
+    time.sleep(0.06)
+    assert gate.allow("due") is False
+    assert "result_depth" in gate.decision(force=True).reasons
+    assert gate.allow("result") is True
+
+
+def test_database_pressure_pauses_result_processing():
+    gate = _gate("enforce", {"scheduler.tasks": 0, "scheduler.results": 0}, db_util=0.95)
+    gate.allow("result")
+    time.sleep(0.06)
+    assert gate.allow("result") is False
+
+
 def test_observe_gate_never_blocks():
     gate = _gate("observe", {"scheduler.tasks": 11, "scheduler.results": 0})
     assert gate.allow("due") is True
