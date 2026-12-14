@@ -1,0 +1,37 @@
+{
+  "scenario": "shared_rate_limit",
+  "recorded_at": "2026-12-14T22:20:53Z",
+  "settings": "per-user tasks: burst 10, 60/min; LOCAL_FALLBACK_RPS=2; 3 replicas",
+  "with_redis": {
+    "requests": 60,
+    "seconds": 0.17,
+    "allowed": 10,
+    "denied_429": 50,
+    "allowed_per_replica": [
+      4,
+      3,
+      3
+    ],
+    "fallback_active_per_replica": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "redis_unreachable": {
+    "requests": 60,
+    "seconds": 0.07,
+    "allowed": 2,
+    "denied_429": 58,
+    "allowed_per_replica": [
+      0,
+      1,
+      1
+    ],
+    "fallback_active_per_replica": [
+      1.0,
+      2.0,
+      2.0
+    ]
+  }
+}

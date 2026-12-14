@@ -1,0 +1,199 @@
+{
+  "scenario": "result_backlog",
+  "recorded_at": "2026-12-14T22:16:16Z",
+  "settings": "BACKPRESSURE_MODE=enforce, RESULTS_HIGH=300, RESULTS_LOW=50",
+  "backlog_at_start": 3000,
+  "tasks": 40,
+  "results_below_low_watermark_after_s": null,
+  "first_dispatch_after_s": null,
+  "completed": 0,
+  "tasks_with_duplicate_executions": 0,
+  "transitions": {
+    "paused": 1.0,
+    "normal": 0.0
+  },
+  "samples": [
+    {
+      "t": 0.8,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 5.5,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 10.2,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 14.9,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 19.6,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 24.3,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 29.0,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 33.7,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 38.4,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 43.1,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 47.8,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 52.4,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 57.1,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 61.8,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 66.5,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 71.2,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 75.9,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 80.5,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 85.2,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 89.9,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 94.6,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 99.3,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 103.9,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 108.6,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 113.3,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    },
+    {
+      "t": 117.9,
+      "results_depth": 3000,
+      "executions": 0,
+      "completed": 0,
+      "state": "paused"
+    }
+  ]
+}

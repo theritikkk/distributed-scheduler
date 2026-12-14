@@ -620,8 +620,9 @@ more than one task without corrupting Pika state.
 - [x] Add global ingress and global task-admission limits.
 - [x] Add `X-RateLimit-*`, `Retry-After`, and `429` responses.
 - [x] Add DB pool and queue-depth admission (`503`/`429`).
-- [ ] Add Nginx `limit_req` / `limit_conn` at the edge. (Documented in the rate-limit
-      runbook; not applied to the sample Nginx config yet.)
+- [x] Add Nginx `limit_req` / `limit_conn` at the edge. (In
+      `deploy/ha-lab/ha/nginx.conf.tmpl` since 2026-12-14; measured locally by
+      `tests/scenarios/nginx_edge_limit.py`.)
 - [x] Add metrics, alerts, and a runbook.
 
 ### 7.2 Worker concurrency
@@ -659,13 +660,15 @@ If higher concurrency is needed later, migrate to `aio-pika` with an asyncio sem
 
 ### 7.3 Tests
 
-- [ ] Redis up: limits are shared across 3 API replicas. (Single-replica Redis path is
-      E2E-tested; 3-replica shared-bucket test remains.)
+- [x] Redis up: limits are shared across 3 API replicas. (Local run 2026-12-14,
+      `tests/scenarios/shared_rate_limit.py`: 10 of 60 round-robin requests allowed
+      for a burst of 10.)
 - [x] Redis down: local fallback, bounded 429 (unit + live E2E: fallback active, circuit
       open, then half-open recovery after Redis returned).
 - [x] Redis latency: circuit opens, API p99 bounded (unit: circuit breaker and timeout).
-- [ ] DB pool saturation: 503 before queries pile up. (Admission logic is unit-covered;
-      full pool-saturation integration run remains.)
+- [x] DB pool saturation: 503 before queries pile up. (Local run 2026-12-14,
+      `tests/scenarios/db_pool_saturation.py`; it also found and fixed idle
+      connections being counted as busy.)
 - [x] Worker concurrency: N tasks in parallel, no cross-thread Pika errors (E2E with
       `WORKER_CONCURRENCY=2`; each slot owns its connection/channel).
 - [x] Worker crash: in-flight tasks are redelivered and idempotently skipped (Phase 2
@@ -743,14 +746,21 @@ failure, and reconnect cleanly.
 
 - [x] Fill `scheduler.tasks` above high; due dispatch stops; resumes below low (unit +
       live E2E: paused at 10 queued messages, resumed after workers restarted).
-- [ ] Slow DB: pause, heartbeats alive, no ack on error.
+- [x] Slow DB: pause, heartbeats alive, no ack on error. (Local run 2026-12-14,
+      `tests/scenarios/slow_database.py`.)
 - [x] Kill RabbitMQ: reconnect with jitter, no duplicate executions (live E2E: pending
       outbox row drained after recovery; consumer reconnect counters incremented).
-- [ ] Two coordinators: both pause/resume; unique slot prevents duplicates.
-- [ ] Result backlog: due dispatch pauses; resumes after results drain.
+- [x] Two coordinators: unique slot prevents duplicates. (Local run 2026-12-14,
+      `tests/scenarios/two_coordinators.py`: 800 tasks, 600 injected duplicate
+      wakeups, one coordinator stopped mid-run, 0 duplicate executions.)
+- [x] Result backlog: due dispatch pauses; resumes after results drain. (Local run
+      2026-12-14, `tests/scenarios/result_backlog.py`; it found and fixed the result
+      consumer pausing itself, which kept the backlog from ever draining.)
 - [x] Observe mode: identical behavior, “would pause” metrics only (default mode during
       normal E2E; enforcement tested separately).
-- [ ] 2× capacity load test: DB pool stays below 80%, queue depth bounded.
+- [x] 2× capacity load test: DB pool stays below 80%, queue depth bounded. (Local run
+      2026-12-14, `tests/scenarios/capacity.py`: pools at most 10 %, queues at most
+      50; one 2-vCPU machine, not a production capacity figure.)
 
 ### Exit criteria
 

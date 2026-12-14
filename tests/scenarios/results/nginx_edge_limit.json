@@ -1,0 +1,16 @@
+{
+  "scenario": "nginx_edge_limit",
+  "recorded_at": "2026-12-14T22:32:58Z",
+  "settings": "limit_req 50r/s burst=100 nodelay; limit_conn 50 per client address",
+  "requests": 300,
+  "seconds": 0.63,
+  "status_counts": {
+    "200": 131,
+    "429": 169
+  },
+  "rejected_at_edge": 169,
+  "requests_seen_by_apis": 131.0,
+  "health_checks_ok": 50,
+  "status_after_2_5s": 200,
+  "limit_log_lines": 169
+}

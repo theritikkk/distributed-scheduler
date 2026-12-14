@@ -32,3 +32,6 @@ deploy/ha-lab/runtime/
 # Live drill logs contain instance IDs and private IPs. Publish evidence
 # deliberately instead of committing every run.
 deploy/ha-lab/drills/results/
+
+# Scenario process logs (results/*.json are kept as evidence)
+tests/scenarios/results/logs/

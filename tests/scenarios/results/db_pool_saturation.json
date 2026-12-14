@@ -1,0 +1,37 @@
+{
+  "scenario": "db_pool_saturation",
+  "recorded_at": "2026-12-14T22:13:54Z",
+  "settings": "DB_POOL_MAX=4, DB_POOL_HIGH_WATERMARK=0.75, DB_POOL_MAX_WAITERS=2",
+  "admission_on": {
+    "burst": {
+      "requests": 80,
+      "status_counts": {
+        "201": 43,
+        "503": 37
+      },
+      "p50_ms": 132.2,
+      "p99_ms": 228.1,
+      "max_ms": 232.9
+    },
+    "idle_after_burst": {
+      "requests": 10,
+      "status_counts": {
+        "201": 10
+      }
+    },
+    "rejected_db_pool_total": 37.0
+  },
+  "admission_off": {
+    "burst": {
+      "requests": 80,
+      "status_counts": {
+        "201": 80
+      },
+      "p50_ms": 162.2,
+      "p99_ms": 238.9,
+      "max_ms": 240.1
+    },
+    "idle_after_burst": null,
+    "rejected_db_pool_total": 0.0
+  }
+}

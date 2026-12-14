@@ -1,0 +1,66 @@
+{
+  "scenario": "features_e2e",
+  "recorded_at": "2026-12-14T22:12:11Z",
+  "sandbox": {
+    "variables_seen": [
+      "HOME",
+      "LANG",
+      "PATH",
+      "SCHEDULER_ATTEMPT",
+      "SCHEDULER_EXECUTION_ID",
+      "SCHEDULER_SCHEDULED_FOR",
+      "SCHEDULER_TASK_ID"
+    ],
+    "worker_secrets_visible": []
+  },
+  "http_task": {
+    "final_status": "completed",
+    "attempts": [
+      [
+        1,
+        "failed"
+      ],
+      [
+        2,
+        "completed"
+      ]
+    ],
+    "requests_received": 2,
+    "idempotency_keys_equal": true,
+    "signed": true,
+    "invalid_spec_status": 400
+  },
+  "timezone": {
+    "stored": "Asia/Calcutta",
+    "next_execution_time": "2026-12-15T03:30:00.000Z"
+  },
+  "pause_resume_run": {
+    "paused_status": "paused",
+    "timers_after_pause": [
+      "cancelled"
+    ],
+    "resumed_status": "scheduled",
+    "run_now_http_status": 202,
+    "manual_run_output": "manual\n",
+    "next_run_after_manual": "2026-12-15T03:00:00.000Z",
+    "status_after_manual": "scheduled"
+  },
+  "dependencies": {
+    "completion_order": [
+      "extract",
+      "fetch",
+      "load",
+      "report"
+    ],
+    "runs_per_task": {
+      "extract": 1,
+      "fetch": 1,
+      "load": 1,
+      "report": 1
+    },
+    "final_statuses": {
+      "load": "completed",
+      "report": "completed"
+    }
+  }
+}

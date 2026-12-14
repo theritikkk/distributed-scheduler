@@ -1,0 +1,55 @@
+{
+  "scenario": "slow_database",
+  "recorded_at": "2026-12-14T22:31:37Z",
+  "setup": "coordinator via TCP proxy; DB_POOL_MAX=4, high 0.75, resume 0.5; enforce mode",
+  "baseline": {
+    "tasks": 120,
+    "executions": 120,
+    "completed": 120,
+    "extra_executions": 0,
+    "seconds_to_complete": 14.0,
+    "paused_samples": 0,
+    "max_db_pool_utilization": 0.25,
+    "seconds_since_submit": 14.3,
+    "entered_paused": 0.0,
+    "consumer_reconnects": 0,
+    "transient_consumer_errors": 0.0
+  },
+  "slow": {
+    "tasks": 120,
+    "executions": 120,
+    "completed": 120,
+    "extra_executions": 0,
+    "seconds_to_complete": 99.0,
+    "paused_samples": 11,
+    "max_db_pool_utilization": 1.0,
+    "seconds_since_submit": 99.3,
+    "entered_paused": 3.0,
+    "consumer_reconnects": 0,
+    "transient_consumer_errors": 0.0
+  },
+  "outage": {
+    "tasks": 120,
+    "executions": 120,
+    "completed": 120,
+    "extra_executions": 0,
+    "seconds_to_complete": 18.5,
+    "paused_samples": 0,
+    "max_db_pool_utilization": 0.25,
+    "seconds_since_submit": 40.0,
+    "due_depth_during_outage": 120,
+    "entered_paused": 0.0,
+    "consumer_reconnects": 0,
+    "transient_consumer_errors": 5.0
+  },
+  "transition_labels": [
+    {
+      "from_state": "normal",
+      "to_state": "paused"
+    },
+    {
+      "from_state": "paused",
+      "to_state": "normal"
+    }
+  ]
+}

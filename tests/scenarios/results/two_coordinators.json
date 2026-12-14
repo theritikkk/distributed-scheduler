@@ -1,0 +1,33 @@
+{
+  "scenario": "two_coordinators",
+  "recorded_at": "2026-12-14T22:20:25Z",
+  "setup": "2 coordinators, 2 workers x 2 slots, one-time tasks due over 20 s",
+  "phase1": {
+    "tasks": 400,
+    "executions": 400,
+    "completed": 400,
+    "extra_executions": 0,
+    "seconds_to_complete": 23.3,
+    "due_dispatched_by": {
+      "coordinator-1": 205.0,
+      "coordinator-2": 195.0
+    },
+    "slot_conflicts_avoided": 0.0
+  },
+  "phase2_duplicate_wakeups": {
+    "tasks": 200,
+    "executions": 200,
+    "completed": 200,
+    "extra_executions": 0,
+    "extra_wakeups_injected": 600,
+    "slot_conflicts_seen": 0.0
+  },
+  "phase3_coordinator_1_stopped": {
+    "tasks": 200,
+    "executions": 200,
+    "completed": 200,
+    "extra_executions": 0,
+    "seconds_after_stop_to_complete": 13.1,
+    "coordinator_2_dispatched_in_phase3": 155.0
+  }
+}

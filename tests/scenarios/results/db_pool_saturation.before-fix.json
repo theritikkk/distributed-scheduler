@@ -1,0 +1,16 @@
+{
+  "scenario": "db_pool_saturation",
+  "recorded_at": "2026-12-14T22:13:19Z",
+  "note": "Run before commit 05447df (admission counted idle connections). Copied from the run's console output; the JSON file itself was overwritten by the run after the fix.",
+  "settings": "DB_POOL_MAX=4, DB_POOL_HIGH_WATERMARK=0.75, DB_POOL_MAX_WAITERS=2",
+  "admission_on": {
+    "burst": {"requests": 80, "status_counts": {"201": 3, "503": 77}, "p50_ms": 85.2, "p99_ms": 151.9, "max_ms": 153.9},
+    "idle_after_burst": {"requests": 10, "status_counts": {"503": 10}},
+    "rejected_db_pool_total": 87.0
+  },
+  "admission_off": {
+    "burst": {"requests": 80, "status_counts": {"201": 80}, "p50_ms": 117.2, "p99_ms": 164.8, "max_ms": 166.1},
+    "idle_after_burst": null,
+    "rejected_db_pool_total": 0.0
+  }
+}
