@@ -134,6 +134,24 @@ def materialize_event(
             kind="cancel", outcome="cancelled", cancelled=max(0, cur.rowcount)
         )
 
+    if event_type == "task.paused":
+        # Only future wakeups are cancelled; a retry of the execution already
+        # in progress still runs, and its result leaves the task paused.
+        cur.execute(
+            """
+            UPDATE scheduled_events
+            SET status = 'cancelled', cancelled_at = NOW()
+            WHERE aggregate_type = 'task'
+              AND aggregate_id = %s
+              AND kind = %s
+              AND status = 'pending'
+            """,
+            (task_id, WAKEUP_KIND),
+        )
+        return MaterializeResult(
+            kind="cancel", outcome="cancelled", cancelled=max(0, cur.rowcount)
+        )
+
     if event_type == "task.scheduled":
         _, available_at, dedupe_key, message = _wakeup_values(
             outbox_id, task_id, payload

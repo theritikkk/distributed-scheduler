@@ -69,6 +69,14 @@ def _insert_event(
         return cur.fetchone()[0]
 
 
+def test_build_publish_plan_sends_pause_to_the_due_queue() -> None:
+    # Without DB timers a pause, like a cancel, is a wakeup the due consumer
+    # skips because the task is no longer scheduled.
+    plan = build_publish_plan("task.paused", {"taskId": "t-1"})
+    assert (plan.exchange, plan.routing_key) == ("", DUE_QUEUE)
+    assert json.loads(plan.body) == {"taskId": "t-1"}
+
+
 def test_build_publish_plan_routes_all_event_types() -> None:
     task_id = str(uuid4())
     now = datetime(2026, 1, 1, tzinfo=timezone.utc)

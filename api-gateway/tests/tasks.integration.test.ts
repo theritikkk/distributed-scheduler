@@ -668,6 +668,109 @@ describeWithDatabase('task API with PostgreSQL', () => {
     }
   });
 
+  it('pauses, resumes and runs a task now', async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    const created = await request(app)
+      .post('/api/v1/tasks')
+      .set(auth)
+      .send({
+        task_name: 'lifecycle',
+        command_payload: { command: 'echo lifecycle' },
+        schedule_type: 'recurring',
+        cron_expression: '0 3 * * *',
+        jitter_seconds: 0,
+      });
+    expect(created.status).toBe(201);
+    const id = created.body.id as string;
+    const events = async () =>
+      (
+        await pool.query(
+          'SELECT event_type FROM outbox WHERE aggregate_id = $1 ORDER BY id',
+          [id],
+        )
+      ).rows.map((r) => r.event_type);
+
+    const paused = await request(app).post(`/api/v1/tasks/${id}/pause`).set(auth);
+    expect(paused.status).toBe(200);
+    expect(paused.body.status).toBe('paused');
+    const again = await request(app).post(`/api/v1/tasks/${id}/pause`).set(auth);
+    expect(again.status).toBe(200);
+    expect(await events()).toEqual(['task.scheduled', 'task.paused']);
+
+    const blockedRun = await request(app).post(`/api/v1/tasks/${id}/run`).set(auth);
+    expect(blockedRun.status).toBe(409);
+    const blockedPut = await request(app)
+      .put(`/api/v1/tasks/${id}`)
+      .set(auth)
+      .send({ status: 'scheduled' });
+    expect(blockedPut.status).toBe(409);
+
+    const resumed = await request(app).post(`/api/v1/tasks/${id}/resume`).set(auth);
+    expect(resumed.status).toBe(200);
+    expect(resumed.body.status).toBe('scheduled');
+    expect(new Date(resumed.body.next_execution_time).getUTCHours()).toBe(3);
+    expect(new Date(resumed.body.next_execution_time).getTime()).toBeGreaterThan(Date.now());
+    const notPaused = await request(app).post(`/api/v1/tasks/${id}/resume`).set(auth);
+    expect(notPaused.status).toBe(409);
+
+    const before = Date.now();
+    const run = await request(app).post(`/api/v1/tasks/${id}/run`).set(auth);
+    expect(run.status).toBe(202);
+    expect(run.body.status).toBe('scheduled');
+    expect(Math.abs(new Date(run.body.next_execution_time).getTime() - before)).toBeLessThan(5_000);
+    expect(run.body.dispatch_at).toBe(run.body.next_execution_time);
+    expect(await events()).toEqual([
+      'task.scheduled',
+      'task.paused',
+      'task.scheduled',
+      'task.scheduled',
+    ]);
+
+    await pool.query(
+      `INSERT INTO task_executions (task_id, scheduled_for, status) VALUES ($1, NOW(), 'running')`,
+      [id],
+    );
+    const busy = await request(app).post(`/api/v1/tasks/${id}/run`).set(auth);
+    expect(busy.status).toBe(409);
+
+    // Paused while running: resuming hands the schedule back to that run.
+    await request(app).post(`/api/v1/tasks/${id}/pause`).set(auth);
+    const resumedRunning = await request(app).post(`/api/v1/tasks/${id}/resume`).set(auth);
+    expect(resumedRunning.body.status).toBe('running');
+
+    const missing = await request(app).post(`/api/v1/tasks/${randomUUID()}/pause`).set(auth);
+    expect(missing.status).toBe(404);
+  });
+
+  it('resumes a one-time task that already ran as completed', async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    const when = new Date(Date.now() - 60_000).toISOString();
+    const created = await request(app)
+      .post('/api/v1/tasks')
+      .set(auth)
+      .send({
+        task_name: 'ran while paused',
+        command_payload: { command: 'echo once' },
+        schedule_type: 'one-time',
+        next_execution_time: when,
+      });
+    const id = created.body.id as string;
+    await request(app).post(`/api/v1/tasks/${id}/pause`).set(auth);
+    await pool.query(
+      `INSERT INTO task_executions (task_id, scheduled_for, status, completed_at)
+       VALUES ($1, $2, 'completed', NOW())`,
+      [id, when],
+    );
+
+    const resumed = await request(app).post(`/api/v1/tasks/${id}/resume`).set(auth);
+    expect(resumed.status).toBe(200);
+    expect(resumed.body.status).toBe('completed');
+
+    const rerun = await request(app).post(`/api/v1/tasks/${id}/run`).set(auth);
+    expect(rerun.status).toBe(202);
+    expect(rerun.body.status).toBe('scheduled');
+  });
+
   it('lists tasks for the authenticated user', async () => {
     const response = await request(app)
       .get('/api/v1/tasks')

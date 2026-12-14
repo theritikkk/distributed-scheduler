@@ -170,7 +170,7 @@ def reap_stale_executions(
                     UPDATE tasks
                     SET status = 'failed', updated_at = NOW()
                     WHERE id = %s
-                      AND status NOT IN ('cancelled', 'completed', 'failed')
+                      AND status NOT IN ('cancelled', 'completed', 'failed', 'paused')
                     """,
                     (task_id,),
                 )
@@ -205,7 +205,7 @@ def reap_stale_executions(
                 UPDATE tasks
                 SET status = 'running', updated_at = NOW()
                 WHERE id = %s
-                  AND status NOT IN ('cancelled', 'completed', 'failed')
+                  AND status NOT IN ('cancelled', 'completed', 'failed', 'paused')
                 """,
                 (task_id,),
             )

@@ -3,7 +3,7 @@ import { currentTraceHeaders } from './tracing';
 
 export interface OutboxEvent {
   aggregateId: string;
-  eventType: 'task.scheduled' | 'task.cancelled';
+  eventType: 'task.scheduled' | 'task.cancelled' | 'task.paused';
   payload: Record<string, unknown>;
   headers?: Record<string, unknown>;
 }
@@ -52,6 +52,15 @@ export function taskScheduledEvent(
           ? nextExecutionTime.toISOString()
           : nextExecutionTime,
     },
+  };
+}
+
+/** Cancels the task's pending wakeups; a retry of a running execution still runs. */
+export function taskPausedEvent(taskId: string): OutboxEvent {
+  return {
+    aggregateId: taskId,
+    eventType: 'task.paused',
+    payload: { taskId },
   };
 }
 

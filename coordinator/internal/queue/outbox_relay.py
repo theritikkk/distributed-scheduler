@@ -94,7 +94,7 @@ def build_publish_plan(
     if not isinstance(payload, dict):
         raise ValueError("outbox payload must be a JSON object")
 
-    if event_type in ("task.scheduled", "task.cancelled"):
+    if event_type in ("task.scheduled", "task.cancelled", "task.paused"):
         task_id = payload.get("taskId")
         if not task_id:
             raise ValueError(f"{event_type} payload is missing taskId")
@@ -315,6 +315,7 @@ def relay_batch(
                 if scheduled_events_enabled and event_type in (
                     "task.scheduled",
                     "task.cancelled",
+                    "task.paused",
                     "task.retry",
                 ):
                     with start_span(

@@ -27,9 +27,12 @@ CREATE TABLE IF NOT EXISTS tasks (
     timezone TEXT NOT NULL DEFAULT 'UTC',
     misfire_policy TEXT NOT NULL DEFAULT 'skip',
     misfire_catch_up_limit INTEGER NOT NULL DEFAULT 10,
-    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'scheduled', 'running', 'completed', 'failed', 'cancelled')),
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW(),
+    CONSTRAINT tasks_status_check CHECK (
+        status IN ('pending', 'scheduled', 'running', 'completed', 'failed', 'cancelled', 'paused')
+    ),
     CONSTRAINT cron_required_for_recurring CHECK (
         (schedule_type = 'one-time' AND cron_expression IS NULL) OR
         (schedule_type = 'recurring' AND cron_expression IS NOT NULL)

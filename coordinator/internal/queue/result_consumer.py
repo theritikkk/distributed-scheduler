@@ -159,14 +159,16 @@ def apply_result(
             misfire_policy,
             catch_up_limit,
         ) = task_row
-        task_cancelled = task_status == "cancelled"
+        # A cancelled or paused task keeps its status; the result is still
+        # recorded on the execution, but no next run is planned.
+        task_cancelled = task_status in ("cancelled", "paused")
 
         if not task_cancelled:
             cur.execute(
                 """
                 UPDATE tasks
                 SET status = %s, updated_at = NOW()
-                WHERE id = %s AND status <> 'cancelled'
+                WHERE id = %s AND status NOT IN ('cancelled', 'paused')
                 """,
                 (_map_status(status), task_id),
             )
@@ -217,7 +219,7 @@ def apply_result(
                     dispatch_at = %s,
                     status = 'scheduled',
                     updated_at = NOW()
-                WHERE id = %s AND status <> 'cancelled'
+                WHERE id = %s AND status NOT IN ('cancelled', 'paused')
                 """,
                 (next_run, next_dispatch_at, task_id),
             )

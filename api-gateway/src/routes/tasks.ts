@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Response, NextFunction, Router } from 'express';
+import type { PoolClient } from 'pg';
 import { body, param, query, validationResult } from 'express-validator';
 import { pool } from '../db';
 import { config } from '../config';
@@ -8,7 +9,12 @@ import {
   getCachedIdempotentResponse,
   setCachedIdempotentResponse,
 } from '../idempotencyCache';
-import { enqueueOutbox, taskCancelledEvent, taskScheduledEvent } from '../outbox';
+import {
+  enqueueOutbox,
+  taskCancelledEvent,
+  taskPausedEvent,
+  taskScheduledEvent,
+} from '../outbox';
 import {
   getCachedExecutions,
   getCachedTask,
@@ -657,6 +663,15 @@ tasksRouter.put(
       }
 
       const existing = existingResult.rows[0];
+      if(
+        existing.status === 'paused' &&
+        ( req.body.status === 'pending' || req.body.status === 'scheduled' )
+      ) {
+        throw new AppError(
+          409,
+          'Task is paused; use POST /api/v1/tasks/:id/resume to restart it',
+        );
+      }
       const scheduleType = req.body.schedule_type ?? existing.schedule_type;
 
       // Changing recurring -> one-time should clear the cron expression
@@ -949,6 +964,234 @@ tasksRouter.delete(
     }
   }
 
+);
+
+type TaskRow = Record<string, unknown>;
+
+/**
+ * Run `action` on the task row while holding its lock, in one transaction with
+ * any outbox event the action writes. 404 when the task is not the caller's.
+ */
+async function withLockedTask(
+  userId: string,
+  taskId: string,
+  action: ( client: PoolClient, task: TaskRow ) => Promise<TaskRow>,
+): Promise<TaskRow> {
+  const client = await pool.connect();
+  try {
+    await client.query( 'BEGIN' );
+    const found = await client.query(
+      `SELECT ${TASK_COLUMNS} FROM tasks WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+      [ taskId, userId ],
+    );
+    if( found.rows.length === 0 ) {
+      throw new AppError( 404, 'Task not found' );
+    }
+    const updated = await action( client, found.rows[ 0 ] );
+    await client.query( 'COMMIT' );
+    return updated;
+  }
+  catch( e ) {
+    try {
+      await client.query( 'ROLLBACK' );
+    }
+    catch {
+      // The transaction may already have been committed or rolled back.
+    }
+    throw e;
+  }
+  finally {
+    client.release();
+  }
+}
+
+async function hasActiveExecution( client: PoolClient, taskId: string ): Promise<boolean> {
+  const result = await client.query(
+    `SELECT 1 FROM task_executions
+     WHERE task_id = $1 AND status IN ('pending', 'running') LIMIT 1`,
+    [ taskId ],
+  );
+  return result.rows.length > 0;
+}
+
+async function setStatus( client: PoolClient, taskId: string, status: string ): Promise<TaskRow> {
+  const result = await client.query(
+    `UPDATE tasks SET status = $2, updated_at = NOW() WHERE id = $1 RETURNING ${TASK_COLUMNS}`,
+    [ taskId, status ],
+  );
+  return result.rows[ 0 ];
+}
+
+async function scheduleAt(
+  client: PoolClient,
+  taskId: string,
+  nextExecutionTime: Date | string | null,
+  dispatchAt: Date | string | null,
+): Promise<TaskRow> {
+  // NULL means "now" by the database clock, the clock the due consumer uses.
+  const result = await client.query(
+    `UPDATE tasks
+     SET next_execution_time = COALESCE($2::timestamptz, NOW()),
+         dispatch_at = COALESCE($3::timestamptz, NOW()),
+         status = 'scheduled',
+         updated_at = NOW()
+     WHERE id = $1
+     RETURNING ${TASK_COLUMNS}`,
+    [ taskId, nextExecutionTime, dispatchAt ],
+  );
+  const task = result.rows[ 0 ];
+  if( config.outboxEnabled ) {
+    await enqueueOutbox(
+      client,
+      taskScheduledEvent(
+        taskId,
+        task.dispatch_at as string | Date,
+        task.next_execution_time as string | Date,
+      ),
+    );
+  }
+  return task;
+}
+
+async function finishLifecycleRequest(
+  userId: string,
+  taskId: string,
+  task: TaskRow,
+  wasScheduled: boolean,
+): Promise<void> {
+  await invalidateTaskCache( userId, taskId );
+  await setCachedTask( userId, task );
+  if( wasScheduled && !config.outboxEnabled ) {
+    await publishScheduleWakeup( taskId, task.dispatch_at as string | Date );
+  }
+}
+
+const PAUSABLE = new Set( [ 'pending', 'scheduled', 'running' ] );
+
+// POST /api/v1/tasks/:id/pause - Stop new runs; an execution in progress finishes
+tasksRouter.post(
+  '/:id/pause',
+  [ param( 'id' ).isUUID() ],
+  runValidation,
+  async( req: AuthRequest, res: Response, next: NextFunction ) => {
+    try {
+      const userId = req.user!.userId;
+      const taskId = req.params.id;
+      const task = await withLockedTask( userId, taskId, async( client, row ) => {
+        if( row.status === 'paused' ) {
+          return row;
+        }
+        if( !PAUSABLE.has( String( row.status ) ) ) {
+          throw new AppError( 409, `A ${row.status} task cannot be paused` );
+        }
+        const paused = await setStatus( client, taskId, 'paused' );
+        if( config.outboxEnabled ) {
+          await enqueueOutbox( client, taskPausedEvent( taskId ) );
+        }
+        return paused;
+      } );
+      await finishLifecycleRequest( userId, taskId, task, false );
+      res.json( task );
+    }
+    catch( e ) {
+      next( e );
+    }
+  },
+);
+
+// POST /api/v1/tasks/:id/resume - Plan the next run from now
+tasksRouter.post(
+  '/:id/resume',
+  [ param( 'id' ).isUUID() ],
+  runValidation,
+  async( req: AuthRequest, res: Response, next: NextFunction ) => {
+    try {
+      const userId = req.user!.userId;
+      const taskId = req.params.id;
+      const task = await withLockedTask( userId, taskId, async( client, row ) => {
+        if( row.status !== 'paused' ) {
+          throw new AppError( 409, 'Task is not paused' );
+        }
+        // An execution that was in progress when the task was paused still
+        // owns the schedule: its result plans the next run.
+        if( await hasActiveExecution( client, taskId ) ) {
+          return setStatus( client, taskId, 'running' );
+        }
+        if( row.schedule_type === 'recurring' ) {
+          // Slots that passed while paused are skipped, whatever the
+          // missed-run policy; pausing is deliberate.
+          const timeZone = String( row.timezone ?? 'UTC' );
+          const cron = String( row.cron_expression );
+          const base = parseCronNext( cron, new Date(), timeZone );
+          const jitter = config.schedulerJitterEnabled ? Number( row.jitter_seconds ?? 0 ) : 0;
+          return scheduleAt(
+            client,
+            taskId,
+            base,
+            computeDispatchAt( base, taskId, jitter, cronPeriodSeconds( cron, base, timeZone ) ),
+          );
+        }
+        // One-time: if its slot already ran, keep that outcome; otherwise
+        // run at the stored time, which may be immediately.
+        const ran = await client.query(
+          `SELECT status FROM task_executions
+           WHERE task_id = $1 AND scheduled_for = $2`,
+          [ taskId, row.next_execution_time ],
+        );
+        if( ran.rows.length > 0 ) {
+          return setStatus(
+            client,
+            taskId,
+            ran.rows[ 0 ].status === 'completed' ? 'completed' : 'failed',
+          );
+        }
+        return scheduleAt(
+          client,
+          taskId,
+          row.next_execution_time as Date,
+          row.dispatch_at as Date,
+        );
+      } );
+      await finishLifecycleRequest( userId, taskId, task, task.status === 'scheduled' );
+      res.json( task );
+    }
+    catch( e ) {
+      next( e );
+    }
+  },
+);
+
+// POST /api/v1/tasks/:id/run - Run once now, outside the schedule
+tasksRouter.post(
+  '/:id/run',
+  [ param( 'id' ).isUUID() ],
+  runValidation,
+  async( req: AuthRequest, res: Response, next: NextFunction ) => {
+    try {
+      const userId = req.user!.userId;
+      const taskId = req.params.id;
+      const task = await withLockedTask( userId, taskId, async( client, row ) => {
+        if( row.status === 'cancelled' ) {
+          throw new AppError( 409, 'A cancelled task cannot be run' );
+        }
+        if( row.status === 'paused' ) {
+          throw new AppError( 409, 'Task is paused; resume it before running it' );
+        }
+        if( row.status === 'running' || await hasActiveExecution( client, taskId ) ) {
+          throw new AppError( 409, 'Task already has an execution in progress' );
+        }
+        // The manual run takes the next-run slot at the database's NOW(). A
+        // recurring task's result then plans the following cron slot, so the
+        // regular schedule continues; a one-time task's time is replaced.
+        return scheduleAt( client, taskId, null, null );
+      } );
+      await finishLifecycleRequest( userId, taskId, task, true );
+      res.status( 202 ).json( task );
+    }
+    catch( e ) {
+      next( e );
+    }
+  },
 );
 
 // GET /api/v1/tasks/:id/executions - Get execution history
