@@ -53,7 +53,7 @@ sequenceDiagram
     W->>P: UPDATE task_executions ... RETURNING
     P-->>W: claim + lease_id + attempt
     W->>W: start LeaseHeartbeat
-    W->>W: execute command (subprocess, timeout)
+    W->>W: run command (no shell, minimal env, rlimits, timeout) or send HTTP request
     alt success
         W->>P: outbox task.result (lease-guarded)
         W->>Q: ACK
@@ -73,10 +73,30 @@ With `OUTBOX_ENABLED=false` (rollback only) the worker publishes the result, ret
 dead letter directly instead of writing outbox rows.
 
 The worker turns `command_payload` into an argument list (`command` split on whitespace,
-or `argv` as given) and runs it with `subprocess.run`, without a shell. A payload that
-can never run — malformed, or an executable missing from `COMMAND_ALLOWLIST` — skips the
-retry branch: it is failed on the first attempt and dead-lettered with reason
-`command_rejected`, and `scheduler_worker_tasks_rejected_total` counts it.
+or `argv` as given) and runs it with `subprocess.run`, without a shell
+(`worker/main.py` `execute_task`):
+
+- **Environment.** `sandbox.command_env()` builds the command's whole environment:
+  `PATH=/usr/local/bin:/usr/bin:/bin`, `HOME=/tmp`, `LANG=C.UTF-8`, any names in
+  `COMMAND_ENV_PASSTHROUGH`, and `SCHEDULER_TASK_ID`, `SCHEDULER_EXECUTION_ID`,
+  `SCHEDULER_ATTEMPT`, `SCHEDULER_SCHEDULED_FOR`. Nothing else from the worker
+  (database or broker URLs, `.env` secrets) reaches it.
+- **Limits.** When any `COMMAND_*` limit is set, the argument list is prefixed with
+  `python -I -S limits_exec.py CPU MEM NPROC FSIZE --`. The shim sets the rlimits,
+  restores default `SIGPIPE`/`SIGXFSZ` handling (the interpreter ignores them, and
+  ignored signals survive `exec`), then `exec`s the command. A command stopped by a
+  limit reports it (`CPU time limit exceeded (COMMAND_CPU_SEC)`, `file size limit
+  exceeded`). The worker image runs as uid 10001.
+- **HTTP.** A `{"http": ...}` payload goes to `http_task.run_http_task()` instead: one
+  request per attempt to an address checked to be public, with `Idempotency-Key` and
+  an optional HMAC signature. 408/425/429/5xx and network errors retry; other 4xx and
+  3xx fail at once.
+
+A payload that can never run — malformed, an executable missing from
+`COMMAND_ALLOWLIST`, HTTP tasks disabled, a refused host, an HTTP 4xx — skips the retry
+branch: it is failed on the first attempt and dead-lettered with reason
+`command_rejected` or `http_rejected`, and `scheduler_worker_tasks_rejected_total`
+counts it.
 
 Each worker slot has its own connection, channel, and prefetch of one. This
 keeps a slow command from blocking other slots and bounds unacknowledged work to

@@ -76,7 +76,33 @@ Worker claims execution (lease + attempt) → executes
      └─ crash → reaper requeues same execution after lease expiry
      ▼
 Coordinator applies result if lease matches; recurring next slot advances
+             (in the task's time zone, under its missed-run policy) and any
+             dependent task whose dependencies have all succeeded is scheduled
+             in the same transaction
 ```
+
+### Time zones, missed runs, and task controls
+
+- **Time zones.** A recurring task's cron fields match the wall clock of its IANA
+  `timezone`. The API (first run) and the coordinator (every later run) use the same
+  rule, Python's fold=0: a skipped wall time keeps the earlier offset (02:30 → 03:30),
+  and a repeated one runs once, at its first occurrence. Shared DST cases in
+  `tests/scheduling/cron-timezone-cases.json` keep the two implementations in step.
+- **Missed runs.** When a run finishes, the coordinator plans the next slot from that
+  run's slot. If slots have passed meanwhile, `misfire_policy` decides: `skip` the
+  next future slot, `run_once` the latest missed slot, or `catch_up` the missed slots in
+  order, at most `misfire_catch_up_limit`. Each catch-up run keeps its own
+  `(task_id, scheduled_for)` identity.
+- **Pause, resume, run now.** Pause sets `paused` and writes `task.paused`; the relay
+  cancels pending wakeups but not the retry timer of a run in progress, and the result
+  consumer and reaper leave a paused task paused. Resume plans from now. Run now moves
+  the next-run slot to the database's `NOW()`; the run's result then plans the
+  following cron slot, so the regular schedule continues.
+- **Dependent tasks.** A `dependent` task waits (`waiting`) with no timer. In the
+  transaction that marks an upstream execution `completed`, the result consumer locks
+  each dependent and schedules it when every dependency has a completed execution newer
+  than the dependent's last trigger. Locks follow dependency edges and cycles are
+  refused at the API, so concurrent results cannot deadlock.
 
 ### Safety net: slow reconciliation
 
@@ -276,7 +302,11 @@ Workers run `command_payload` as a subprocess **without a shell**. The payload i
 
 **Pros**: easy to show end-to-end execution with any executable, no pre-registration of task types required, and no shell-injection surface from metacharacters.
 
-**Cons**: with an empty allowlist (the default) any executable on the worker image can run with the container's environment and permissions, so untrusted payloads are a risk; set `COMMAND_ALLOWLIST` in production. Allowed executables can still be given any arguments. Remaining hardening is sandboxing (e.g. container-per-task) and resource limits.
+**Cons**: with an empty allowlist (the default) any executable on the worker image can run, so untrusted payloads are a risk; set `COMMAND_ALLOWLIST` in production. Allowed executables can still be given any arguments.
+
+**Containment (since v1.8.0)**: a command never inherits the worker's environment, which holds `DATABASE_URL`, `RABBITMQ_URL` and, under Compose, everything in `.env`. It gets `PATH`, `HOME`, `LANG`, the names listed in `COMMAND_ENV_PASSTHROUGH`, and the run's identifiers (`SCHEDULER_TASK_ID`, `SCHEDULER_EXECUTION_ID`, `SCHEDULER_ATTEMPT`, `SCHEDULER_SCHEDULED_FOR`). The worker image runs as an unprivileged user, and a small exec shim applies per-command `RLIMIT_CPU` (`COMMAND_CPU_SEC`, default the timeout), `RLIMIT_FSIZE` (`COMMAND_MAX_FILE_MB`, default 64) and, opt-in, `RLIMIT_AS` and `RLIMIT_NPROC`. The shim exists because `preexec_fn` is not safe in a threaded parent; it costs about 15 ms of interpreter start-up per command. Commands still share the worker container's filesystem and network; container-per-task isolation is future work.
+
+**HTTP tasks**: `{"http": {...}}` replaces a command with one signed request per attempt, which is how managed schedulers call user code. The worker resolves the host once, refuses non-public addresses (including cloud metadata at 169.254.169.254) unless `HTTP_TASK_ALLOW_PRIVATE=true`, and connects to the address it checked, so DNS rebinding cannot redirect the request. The execution id goes out as `Idempotency-Key`, so a receiver can drop the duplicate that at-least-once delivery can produce. 2xx completes; 408/425/429/5xx and network errors retry with the normal backoff; other 4xx and 3xx fail at once (`http_rejected`). Off by default (`HTTP_TASKS_ENABLED`).
 
 ---
 

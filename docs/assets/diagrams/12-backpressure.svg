@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 992 382" width="992" height="382" role="img" aria-label="Backpressure: queue depths for scheduler.tasks, scheduler.results and scheduler.due plus DB pool usage feed a gate with hysteresis, which pauses the due consumer, outbox relay, timer poller and reconciliation, and the result consumer only for DB or result pressure; heartbeats and metrics never pause.">
-<title>Backpressure: queue depths for scheduler.tasks, scheduler.results and scheduler.due plus DB pool usage feed a gate with hysteresis, which pauses the due consumer, outbox relay, timer poller and reconciliation, and the result consumer only for DB or result pressure; heartbeats and metrics never pause.</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 992 382" width="992" height="382" role="img" aria-label="Backpressure: queue depths for scheduler.tasks, scheduler.results and scheduler.due plus DB pool usage feed a gate with hysteresis, which pauses the due consumer, outbox relay, timer poller and reconciliation, and the result consumer only for DB pressure; heartbeats and metrics never pause.">
+<title>Backpressure: queue depths for scheduler.tasks, scheduler.results and scheduler.due plus DB pool usage feed a gate with hysteresis, which pauses the due consumer, outbox relay, timer poller and reconciliation, and the result consumer only for DB pressure; heartbeats and metrics never pause.</title>
 <style>
 svg{--plate:#ffffff;--card:#fbfbf2;--sea:#bfe3ee;--qf:#fde4f0;--ink:#13242e;--muted:#4b5d66;--route:#d6127e;--brown:#a8551b;--band:#eef6f8}
 @media (prefers-color-scheme:dark){svg{--plate:#10232c;--card:#16313d;--sea:#1b4a5b;--qf:#45182f;--ink:#e3edf0;--muted:#9db4bc;--route:#ff5aa8;--brown:#e39a5e;--band:#132e39}}
@@ -37,6 +37,6 @@ text{fill:var(--ink);font:13px Overpass,"Segoe UI",Helvetica,Arial,sans-serif}
 <rect class="b" x="680" y="78" width="270" height="44" rx="8"/><text class="h" x="694" y="97">outbox relay</text><text class="s" x="694" y="114">pauses · rows stay pending</text>
 <rect class="b" x="680" y="132" width="270" height="44" rx="8"/><text class="h" x="694" y="151">timer poller</text><text class="s" x="694" y="168">pauses · timers stay pending</text>
 <rect class="b" x="680" y="186" width="270" height="44" rx="8"/><text class="h" x="694" y="205">reconciliation</text><text class="s" x="694" y="222">pauses</text>
-<rect class="b" x="680" y="240" width="270" height="44" rx="8"/><text class="h" x="694" y="259">result consumer</text><text class="s" x="694" y="276">pauses only for DB or results pressure</text>
+<rect class="b" x="680" y="240" width="270" height="44" rx="8"/><text class="h" x="694" y="259">result consumer</text><text class="s" x="694" y="276">pauses only for DB pressure</text>
 <rect class="n" x="680" y="294" width="270" height="44" rx="8"/><text class="h" x="694" y="313">heartbeats and metrics</text><text class="s" x="694" y="330">never pause</text>
 </svg>

@@ -27,13 +27,10 @@ components:
         task_name:
           type: string
         command_payload:
-          type: object
-          description: Either `command` (split on whitespace) or `argv` (array of
-            strings). Run without a shell.
-          example: { "command": "echo hello" }
+          $ref: '#/components/schemas/CommandPayload'
         schedule_type:
           type: string
-          enum: [one-time, recurring]
+          enum: [one-time, recurring, dependent]
         cron_expression:
           type: string
           nullable: true
@@ -55,15 +52,89 @@ components:
           type: string
           enum: [none, stable]
           description: none forces jitter_seconds to zero.
+        timezone:
+          type: string
+          description: IANA time zone for cron_expression (default UTC; stored in
+            canonical form). A wall time skipped by a spring-forward change runs that
+            much later; a repeated time runs once, at its first occurrence.
+          example: Asia/Kolkata
+        misfire_policy:
+          type: string
+          enum: [skip, run_once, catch_up]
+          description: What a recurring task does with slots missed during an outage
+            or a long run (default skip).
+        misfire_catch_up_limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: For catch_up, the most recent missed slots to run (default 10).
+        depends_on:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { type: string, format: uuid }
+          description: For dependent tasks, other tasks of the same user that must all
+            complete successfully (since the last trigger) before this task runs.
+        last_triggered_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When a dependent task was last triggered by its dependencies.
         status:
           type: string
-          enum: [pending, scheduled, running, completed, failed, cancelled]
+          enum: [pending, scheduled, running, completed, failed, cancelled, paused, waiting]
+          description: paused stops new runs; waiting is a dependent task waiting
+            for its dependencies.
         created_at:
           type: string
           format: date-time
         updated_at:
           type: string
           format: date-time
+    CommandPayload:
+      type: object
+      description: Exactly one of `command` (a string split on whitespace), `argv`
+        (1-64 strings, passed as given) or `http`. Commands run without a shell, with
+        a minimal environment (never the worker's), as an unprivileged user and with
+        per-command resource limits; with COMMAND_ALLOWLIST set, the first argument
+        must be on the list. HTTP tasks need HTTP_TASKS_ENABLED=true.
+      properties:
+        command:
+          type: string
+        argv:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items: { type: string }
+        http:
+          type: object
+          required: [url]
+          properties:
+            url:
+              type: string
+              maxLength: 2048
+              description: http or https; no credentials or fragment. Hosts that resolve
+                to non-public addresses are refused unless HTTP_TASK_ALLOW_PRIVATE=true.
+            method:
+              type: string
+              enum: [GET, POST, PUT, PATCH, DELETE]
+              default: POST
+            headers:
+              type: object
+              additionalProperties: { type: string }
+              description: At most 32. Host, Content-Length, Transfer-Encoding,
+                Connection, Idempotency-Key, User-Agent and X-Scheduler-* are set by
+                the scheduler.
+            body:
+              type: string
+              description: At most 8 KiB. Not with json, GET or DELETE.
+            json:
+              description: Sent as application/json. Not with body, GET or DELETE.
+            timeout_sec:
+              type: integer
+              minimum: 1
+              maximum: 300
+      example: { "command": "echo hello" }
     TaskExecution:
       type: object
       properties:
@@ -289,16 +360,10 @@ paths:
                   type: string
                   maxLength: 255
                 command_payload:
-                  type: object
-                  description: Exactly one of `command` (a string split on whitespace)
-                    or `argv` (an array of 1-64 strings, passed as given). The worker runs
-                    it without a shell, so pipes, redirects, globs and variable expansion
-                    are not interpreted. With COMMAND_ALLOWLIST set, the first argument
-                    must be on the list or the request is rejected with 400.
-                  example: { "command": "echo hello" }
+                  $ref: '#/components/schemas/CommandPayload'
                 schedule_type:
                   type: string
-                  enum: [one-time, recurring]
+                  enum: [one-time, recurring, dependent]
                 cron_expression:
                   type: string
                   nullable: true
@@ -306,7 +371,7 @@ paths:
                   type: string
                   format: date-time
                   description: Required for one-time. Recurring tasks are anchored
-                    to the next cron occurrence.
+                    to the next cron occurrence; dependent tasks must omit it.
                 jitter_seconds:
                   type: integer
                   minimum: 0
@@ -317,6 +382,29 @@ paths:
                 jitter_policy:
                   type: string
                   enum: [none, stable]
+                timezone:
+                  type: string
+                  description: IANA time zone for cron_expression (default UTC; stored in
+                    canonical form). A wall time skipped by a spring-forward change runs that
+                    much later; a repeated time runs once, at its first occurrence.
+                  example: Asia/Kolkata
+                misfire_policy:
+                  type: string
+                  enum: [skip, run_once, catch_up]
+                  description: What a recurring task does with slots missed during an outage
+                    or a long run (default skip).
+                misfire_catch_up_limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                  description: For catch_up, the most recent missed slots to run (default 10).
+                depends_on:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items: { type: string, format: uuid }
+                  description: For dependent tasks, other tasks of the same user that must all
+                    complete successfully (since the last trigger) before this task runs.
       responses:
         '201':
           description: Task created, or the stored response replayed for an
@@ -386,7 +474,8 @@ paths:
                   type: object
                 schedule_type:
                   type: string
-                  enum: [one-time, recurring]
+                  enum: [one-time, recurring, dependent]
+                  description: Cannot change to or from dependent.
                 cron_expression:
                   type: string
                   nullable: true
@@ -400,9 +489,34 @@ paths:
                 jitter_policy:
                   type: string
                   enum: [none, stable]
+                timezone:
+                  type: string
+                  description: IANA time zone for cron_expression (default UTC; stored in
+                    canonical form). A wall time skipped by a spring-forward change runs that
+                    much later; a repeated time runs once, at its first occurrence.
+                  example: Asia/Kolkata
+                misfire_policy:
+                  type: string
+                  enum: [skip, run_once, catch_up]
+                  description: What a recurring task does with slots missed during an outage
+                    or a long run (default skip).
+                misfire_catch_up_limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                  description: For catch_up, the most recent missed slots to run (default 10).
+                depends_on:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items: { type: string, format: uuid }
+                  description: For dependent tasks, other tasks of the same user that must all
+                    complete successfully (since the last trigger) before this task runs.
                 status:
                   type: string
                   enum: [pending, scheduled, cancelled]
+                  description: A paused task cannot be set back to pending or scheduled
+                    (409; use /resume). A dependent task accepts only cancelled.
       responses:
         '200':
           description: Updated task
@@ -437,6 +551,54 @@ paths:
           description: Unauthorized
         '404':
           description: Task not found
+        '409':
+          description: Other tasks depend on this task
+
+  /tasks/{id}/pause:
+    post:
+      summary: Pause a task
+      description: Stops new runs and cancels the task's pending wakeups in the same
+        transaction. An execution already in progress (including its retries)
+        finishes and its result is recorded; the task stays paused. Pausing a paused
+        task returns it unchanged.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Paused task, content: { application/json: { schema: { $ref: '#/components/schemas/Task' } } } }
+        '404': { description: Task not found }
+        '409': { description: 'The task is completed, failed or cancelled' }
+
+  /tasks/{id}/resume:
+    post:
+      summary: Resume a paused task
+      description: A recurring task gets its next cron slot after now (slots that
+        passed while paused are skipped); a one-time task keeps the outcome of a run
+        that already happened or runs at its stored time; a dependent task returns
+        to waiting; a task paused mid-run returns to running and that run plans the
+        next one.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Resumed task, content: { application/json: { schema: { $ref: '#/components/schemas/Task' } } } }
+        '404': { description: Task not found }
+        '409': { description: The task is not paused }
+
+  /tasks/{id}/run:
+    post:
+      summary: Run a task once now
+      description: Schedules one run at the database's current time, outside the
+        task's schedule. A recurring task then continues with its next cron slot; a
+        one-time task's time is replaced (which also reruns a completed or failed
+        one); a dependent task runs without waiting for its dependencies.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '202': { description: Run scheduled, content: { application/json: { schema: { $ref: '#/components/schemas/Task' } } } }
+        '404': { description: Task not found }
+        '409': { description: 'The task is cancelled, paused, or already has an execution in progress' }
 
   /tasks/{id}/executions:
     get:

@@ -265,6 +265,24 @@ check for every soak run (see [tests/load](tests/load/README.md)); a local 40-se
 
 ---
 
+## v1.8.0 local scenarios (2026-12-14)
+
+One 2-vCPU machine running PostgreSQL, RabbitMQ, Redis, one API, one coordinator and
+two workers (two slots each); tasks run `true`. These are behaviour checks, not
+capacity figures. Scripts and raw results: [tests/scenarios](tests/scenarios/README.md).
+
+| Load | HTTP errors | API p95 / p99 | DB pool max (API / coordinator) | `scheduler.due` / `scheduler.tasks` max | Submit-to-finish p95 | Duplicates |
+| --- | --- | --- | --- | --- | --- | --- |
+| 20 tasks/s × 60 s | 0 | 20 / 29 ms | 0 % / 10 % | 26 / 24 | 4.8 s | 0 |
+| 40 tasks/s × 60 s | 0 | 19 / 32 ms | 5 % / 10 % | 50 / 50 | 41.6 s | 0 |
+
+At 40 tasks/s the four worker slots completed about 25 tasks/s (2,400 tasks in 95 s),
+so work waited as PostgreSQL timers while the queues and pools stayed bounded; more
+worker slots raise that rate. The same set of runs measured two coordinators (0
+duplicates in 800 tasks with 600 injected duplicate wakeups), a slow and a missing
+database, a result backlog, three API replicas sharing one Redis budget and nginx edge
+limits; two of them found bugs that are fixed in v1.8.0.
+
 ## Legacy reliability checks
 
 These were run in an earlier environment (10 Compose workers) and have not been

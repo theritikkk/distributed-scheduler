@@ -157,6 +157,32 @@ curl -s "http://YOUR_EC2_IP:3000/api/v1/tasks/$RECUR_ID/executions" \
 
 Expected: multiple execution rows, each with a stable `scheduled_for` slot. The task's `next_execution_time` advances to the next cron slot. `dispatch_at` equals it by default; with `SCHEDULER_JITTER_ENABLED=true` it is the slot plus the task's stable offset (up to 10 s later).
 
+### Optional: time zone, pause, run now, and a dependent task
+
+```bash
+API=http://YOUR_EC2_IP:3000/api/v1/tasks
+AUTH="Authorization: Bearer $TOKEN"
+
+# Every day at 09:00 in Kolkata (03:30 UTC).
+curl -s -X POST $API -H "$AUTH" -H "Content-Type: application/json" -d '{
+  "task_name": "Morning report", "command_payload": {"command": "echo morning"},
+  "schedule_type": "recurring", "cron_expression": "0 9 * * *",
+  "timezone": "Asia/Kolkata", "misfire_policy": "run_once"}' | jq '{id, timezone, next_execution_time}'
+
+curl -s -X POST $API/$RECUR_ID/pause  -H "$AUTH" | jq .status   # "paused"
+curl -s -X POST $API/$RECUR_ID/resume -H "$AUTH" | jq .status   # "scheduled"
+curl -s -X POST $API/$RECUR_ID/run    -H "$AUTH" | jq .status   # 202, runs now
+
+# Runs after every successful run of the recurring task.
+curl -s -X POST $API -H "$AUTH" -H "Content-Type: application/json" -d "{
+  \"task_name\": \"After ping\", \"command_payload\": {\"command\": \"echo after-ping\"},
+  \"schedule_type\": \"dependent\", \"depends_on\": [\"$RECUR_ID\"]}" | jq '{id, status, depends_on}'
+```
+
+A command sees only `PATH`, `HOME`, `LANG` and the `SCHEDULER_*` run ids: try
+`{"command": "printenv"}` and check that no database or broker URL appears in its
+output. HTTP tasks need `HTTP_TASKS_ENABLED=true` on the API and workers.
+
 ---
 
 ## Step 6 — Show observability

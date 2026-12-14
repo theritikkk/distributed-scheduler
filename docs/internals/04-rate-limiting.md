@@ -43,6 +43,25 @@ client its own budget and no total cap; see
 Hashes are the first 32 hex characters of SHA-256. They keep raw IPs and emails
 out of Redis keys.
 
+Two layers sit around these buckets:
+
+- **Edge.** The HA lab nginx (`deploy/ha-lab/ha/nginx.conf.tmpl`) applies
+  `limit_req` (50 r/s, burst 100, per client address) and `limit_conn` (50) before a
+  request reaches any replica; `/health` and `/ready` are exempt. They are loose on
+  purpose and only stop a flood from one address, especially when Redis limiting is
+  off. Locally, 300 concurrent requests from one address got 131 through and 169 × 429
+  from nginx (`tests/scenarios/nginx_edge_limit.py`).
+- **Admission.** After the task limit, `admissionMiddleware` answers `503` with
+  `Retry-After: 1` when checked-out database connections reach
+  `DB_POOL_HIGH_WATERMARK` of `DB_POOL_MAX` or more than `DB_POOL_MAX_WAITERS` requests
+  wait. Idle pooled connections do not count; until 2026-12-14 they did, which
+  rejected every creation for up to `DB_IDLE_TIMEOUT_MS` after a burst
+  (`tests/scenarios/db_pool_saturation.py`).
+
+Three replicas sharing one Redis budget were measured locally: with a per-user burst
+of 10, 60 round-robin requests got exactly 10 through, not 30
+(`tests/scenarios/shared_rate_limit.py`).
+
 ## Token-bucket Lua
 
 The script runs atomically inside Redis:

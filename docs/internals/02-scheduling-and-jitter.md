@@ -106,13 +106,53 @@ the same occurrence.
 ```mermaid
 flowchart LR
     R[result applied] --> Next["next_run_for_task()"]
-    Next --> Base["next cron base"]
+    Next --> Base["plan_next_slot(): cron in task timezone + misfire policy"]
     Base --> Offset["stable offset for task"]
     Offset --> Dispatch["next dispatch_at"]
     Dispatch --> Outbox["outbox task.scheduled"]
     Outbox --> Timer["scheduled_events wakeup"]
     Timer --> Due["scheduler.due at dispatch_at"]
 ```
+
+### Time zones
+
+A recurring task's cron fields match the wall clock of its `timezone` (IANA name,
+default `UTC`). `next_cron` in `coordinator/internal/scheduling.py` and `parseCronNext`
+in `api-gateway/src/scheduling.ts` iterate the cron sequence on naive local wall times
+and map each one to an instant with Python's fold=0 rule (PEP 495):
+
+| Local wall time | Example (America/New_York) | Runs at |
+| --- | --- | --- |
+| Normal | 09:00 | 09:00 local |
+| Skipped by spring-forward | 02:30 on 2026-03-08 | 03:30 EDT (keeps the earlier offset) |
+| Repeated by fall-back | 01:30 on 2026-11-01 | 01:30 EDT, once |
+
+A sub-hourly schedule pauses for the repeated hour, because its next wall time after
+01:45 EDT is 02:00 EST. `tests/scheduling/cron-timezone-cases.json` holds DST cases for
+New York, London, Lord Howe (a 30-minute shift) and Kolkata; vitest and pytest both
+check them. The API stores the canonical name (`Asia/Kolkata` becomes
+`Asia/Calcutta`); the coordinator image installs `tzdata` because slim images have no
+zoneinfo, and an unknown name falls back to UTC with a warning.
+
+### Missed runs
+
+`plan_next_slot()` decides what follows a finished run when cron slots have already
+passed (an outage, or a run longer than the period):
+
+| `misfire_policy` | Next slot |
+| --- | --- |
+| `skip` (default) | the next future slot |
+| `run_once` | the most recent missed slot, due now |
+| `catch_up` | the oldest of the most recent `misfire_catch_up_limit` missed slots |
+
+Each missed slot that runs keeps its own `(task_id, scheduled_for)` identity, and the
+next result plans from it, so a catch-up backlog drains in order. The slot that was
+already due when an outage began still runs on recovery; the policy covers the slots
+after it. If the last run is older than a look-back window
+(`3 × (kept + 1) × period + 1 day`), the scan starts there, which bounds the work: a
+per-minute task down for 19 days is planned in about 0.1 s.
+`scheduler_recurring_slots_skipped_total{policy}` counts slots that will never run
+(a lower bound after a look-back jump).
 
 ## Retry jitter is separate
 

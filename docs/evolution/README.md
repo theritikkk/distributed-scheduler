@@ -12,7 +12,8 @@ flowchart LR
     v130 --> v140["v1.4.0<br/>HA lab validation"]
     v140 --> v150["v1.5.0<br/>data-plane hardening"]
     v150 --> v160["v1.6.0<br/>optional scaling"]
-    v160 --> v170["v1.7.0<br/>AWS hardening + audit fixes<br/>(current)"]
+    v160 --> v170["v1.7.0<br/>AWS hardening + audit fixes"]
+    v170 --> v180["v1.8.0<br/>task controls + measured scenarios<br/>(current)"]
 ```
 
 | Version | Theme | Status | Evidence |
@@ -25,6 +26,7 @@ flowchart LR
 | [v1.5.0](v1.5.0-data-plane-hardening.md) | Redis Cluster, quorum hardening, PgBouncer, PITR, nginx LB, HA observability | PgBouncer/nginx/quorum leader loss/observability re-run in AWS 2026-11-12; PITR and quorum partition measured 2026-12-12; Redis Cluster measured 2026-12-13 | this directory, [internals](../internals/) |
 | [v1.6.0](v1.6.0-optional-scaling.md) | Opt-in read/idempotency caches, weighted tenant quotas, sharded ingress, W3C tracing, bounded archival | Phase 7 locally validated; the v1.6.0 code was re-validated in AWS 2026-11-12 with Phase 7 off | [Phase 7 internals](../internals/09-cache-quotas-tracing-archival.md), [runbook](../runbooks/phase7-scaling.md), [test-7](../../screenshots/deployment/test-7/README.md) |
 | [v1.7.0](v1.7.0-aws-hardening-and-audit-fixes.md) | Per-node TLS, S3 PITR, alert routing, scoped AWS access, measured drills; ingress, `DELETE`, command and topology fixes | drills measured in AWS 2026-12-12 to 2026-12-14; audit fixes locally validated 2026-12-14 | [test-8](../../screenshots/deployment/test-8/README.md), [test-9](../../screenshots/deployment/test-9/README.md) |
+| [v1.8.0](v1.8.0-task-controls-and-scenarios.md) | Command sandbox; HTTP tasks, cron time zones, missed-run policy, pause/resume/run-now, dependent tasks; seven plan scenarios measured, two bugs fixed | locally validated 2026-12-14/15; not run in AWS | [scenarios](../../tests/scenarios/README.md) |
 
 ## How to read the versions
 
@@ -64,6 +66,13 @@ flowchart LR
   dead settings were removed, queue settings are checked against one definition, and
   soak runs count completions. The v1.5.0/v1.6.0 AWS measurements remain historical
   and must not be mixed with these runs.
+
+- **v1.8.0** locks down task commands (no worker environment, per-command limits,
+  non-root worker) and adds HTTP tasks, per-task cron time zones, a missed-run policy,
+  pause/resume/run-now and dependent tasks. It also runs the seven unchecked
+  implementation-plan items as local scenarios, which found two bugs: a result backlog
+  that stalled the coordinator for good in enforce mode, and admission control that
+  counted idle database connections as busy. Both are fixed. Validated locally only.
 
 ## Version policy
 

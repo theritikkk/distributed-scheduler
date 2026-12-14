@@ -85,6 +85,8 @@ The API also talks to Redis for optional shared rate-limit buckets and Phase 7 r
 
 **Idempotent result handling** — result updates require the matching execution lease and only apply when `completed_at IS NULL`, so duplicate deliveries and stale results do not double-advance task state. Delivery is at-least-once; command side effects themselves are not guaranteed exactly-once.
 
+**Task controls beyond the schedule** — tasks can be paused (pending wakeups cancelled, an in-flight run finishes, the result leaves the task paused), resumed (the next run is planned from now) and run once on demand. A `dependent` task has no schedule of its own: the result consumer checks, in the same transaction that records an upstream success, whether every task it depends on has succeeded since its last trigger, and schedules it then. Cron schedules can follow a task's IANA time zone, and a per-task missed-run policy decides what an outage costs.
+
 **Jittered retry backoff with DLQ** — failed tasks set `next_attempt_at` and commit a `task.retry` outbox event with an exponential ceiling (base 5s, max 5min) plus full jitter. The relay materializes it into `scheduled_events`; the poller republishes the stored worker message when due. `RETRY_JITTER_MODE=full|equal|none` controls the spread. After the initial attempt plus `TASK_MAX_RETRIES` retries, the message routes to `scheduler.tasks.dlq` for inspection.
 
 **Layered overload protection** — the API can enforce global, login, and per-user token buckets in Redis with a smaller local fallback and a circuit breaker. Admission control rejects task creation with 503/429 when the DB pool or task queue is saturated. The coordinator samples queue depth and DB utilization with hysteresis and can pause due/result/outbox/reconciliation consumers in `enforce` mode while keeping heartbeats alive. Both features default to off/observe and are one env change away from rollback.
@@ -128,9 +130,12 @@ The API also talks to Redis for optional shared rate-limit buckets and Phase 7 r
 ```sql
 users            -- id (UUID), email, password_hash, created_at
 tasks            -- id, user_id, task_name, command_payload (JSONB),
-                 -- schedule_type (one-time|recurring), cron_expression,
+                 -- schedule_type (one-time|recurring|dependent), cron_expression,
                  -- next_execution_time, dispatch_at, jitter_seconds, jitter_policy,
-                 -- status, created_at, updated_at
+                 -- timezone, misfire_policy, misfire_catch_up_limit, last_triggered_at,
+                 -- status (pending|scheduled|running|completed|failed|cancelled|
+                 --         paused|waiting), created_at, updated_at
+task_dependencies -- task_id, depends_on_task_id (dependent tasks; no cycles)
 task_executions  -- id, task_id, worker_id, scheduled_for, started_at, completed_at,
                  -- status, output, error_message, lease_id, lease_expires_at,
                  -- next_attempt_at, attempt, created_at
@@ -237,7 +242,7 @@ Phase 7 adds three additive migrations; they can be applied before the new image
 every behavior change is behind a default-off flag:
 
 ```bash
-make migrate                      # 0011 tenant_quotas, 0012 archive tables, 0013 timer headers
+make migrate                      # ... 0014 timezone, 0015 misfire policy, 0016 paused, 0017 dependencies
 # Deploy the Phase 7 API/coordinator/worker with all Phase 7 flags off.
 # Enable cache -> idempotency cache -> tenant quotas (observe first) -> tracing.
 # Run the archive dry-run before ARCHIVE_ENABLED=true:
@@ -409,6 +414,14 @@ Copy `.env.example` to `.env`. Change every password and `JWT_SECRET` before dep
 | `COMMAND_TIMEOUT_SEC` | Worker command timeout (default `300`) |
 | `MAX_OUTPUT_BYTES` | Maximum captured stdout+stderr returned by a worker (default `1048576`) |
 | `COMMAND_ALLOWLIST` | Comma-separated executables tasks may run, matched exactly against the first argument (`echo` does not allow `/tmp/x/echo`). Empty (default) allows any. The worker enforces it; set the same value on the API to reject at submission |
+| `COMMAND_ENV_PASSTHROUGH` | Worker environment variables copied into task commands (comma-separated). Commands get no other worker variables; default none |
+| `COMMAND_CPU_SEC` | CPU-time limit per command (default `COMMAND_TIMEOUT_SEC`; `0` = off) |
+| `COMMAND_MAX_FILE_MB` | Largest file a command may write (default `64`; `0` = off) |
+| `COMMAND_MEMORY_MB` / `COMMAND_MAX_PROCESSES` | Address-space and process limits per command (default `0` = off; runtimes such as the JVM or Node reserve large address spaces, and the process limit counts every process of the worker's user). With all four limits at `0` commands start directly; otherwise a small shim applies them, about 15 ms per command |
+| `HTTP_TASKS_ENABLED` | Allow `{"http": ...}` task payloads (default `false`; set on the API and the workers) |
+| `HTTP_TASK_ALLOWED_HOSTS` | Hosts HTTP tasks may call: exact names or `*.example.com` (subdomains only). Empty allows any public host |
+| `HTTP_TASK_ALLOW_PRIVATE` | Let HTTP tasks reach loopback, private and link-local addresses (default `false`; for local testing only) |
+| `HTTP_TASK_SIGNING_SECRET` | HMAC key for `X-Scheduler-Signature`; required (32+ characters) when HTTP tasks are enabled with `APP_ENV=production` |
 | `WORKER_CONCURRENCY` | Consumer threads per worker process, `1`–`8` (default `1`) |
 | `HEARTBEAT_INTERVAL_SEC` | Worker registration heartbeat interval (default `20`) |
 | `EXECUTION_LEASE_SEC` | Worker execution lease duration (default `60`) |
@@ -452,7 +465,10 @@ All task endpoints require `Authorization: Bearer <token>`. Full spec: [docs/ope
 | `POST` | `/api/v1/tasks` | Create a task |
 | `GET` | `/api/v1/tasks/:id` | Get a single task |
 | `PUT` | `/api/v1/tasks/:id` | Update a task; `"status": "cancelled"` cancels it and its pending timers |
-| `DELETE` | `/api/v1/tasks/:id` | Delete a task with its executions and attempts; also writes `task.cancelled`, so its pending timer is cancelled |
+| `DELETE` | `/api/v1/tasks/:id` | Delete a task with its executions and attempts; also writes `task.cancelled`, so its pending timer is cancelled. `409` while other tasks depend on it |
+| `POST` | `/api/v1/tasks/:id/pause` | Stop new runs; an execution in progress finishes. Cancels pending wakeups |
+| `POST` | `/api/v1/tasks/:id/resume` | Plan the next run from now (slots missed while paused are skipped) |
+| `POST` | `/api/v1/tasks/:id/run` | Run once now, outside the schedule (`202`); a recurring task then continues with its next cron slot |
 | `GET` | `/api/v1/tasks/:id/executions` | Execution history |
 | `GET` | `/api/v1/tasks/:id/executions/:executionId/attempts` | Per-attempt worker history |
 
@@ -460,16 +476,29 @@ All task endpoints require `Authorization: Bearer <token>`. Full spec: [docs/ope
 Repeating the same key and request body returns the stored `201` response with
 `Idempotent-Replayed: true`; reusing the key with a different body returns `409`.
 
-`command_payload` holds exactly one of two forms, and the worker runs it **without a shell**, so pipes, redirects, globs and `$VAR` expansion are never interpreted:
+`command_payload` holds exactly one of three forms. Commands run **without a shell**, so pipes, redirects, globs and `$VAR` expansion are never interpreted:
 
 ```json
 { "command": "echo hello world" }
 { "argv": ["printf", "%s\n", "an argument with spaces"] }
+{ "http": { "url": "https://example.com/hook", "method": "POST", "json": { "k": "v" }, "timeout_sec": 30 } }
 ```
 
-`command` is split on whitespace (quotes are not parsed); use `argv` when an argument contains spaces. With `COMMAND_ALLOWLIST` set, the first argument must be on the list. A payload the worker cannot run (malformed, or not allowed) fails at once without retries and is dead-lettered with reason `command_rejected`.
+- `command` is split on whitespace (quotes are not parsed); use `argv` when an argument contains spaces. With `COMMAND_ALLOWLIST` set, the first argument must be on the list.
+- A command never sees the worker's environment. It gets `PATH`, `HOME`, `LANG`, the variables named in `COMMAND_ENV_PASSTHROUGH`, and `SCHEDULER_TASK_ID`, `SCHEDULER_EXECUTION_ID`, `SCHEDULER_ATTEMPT` and `SCHEDULER_SCHEDULED_FOR`. The execution id is the same on every delivery of one run, so a command can use it to skip work it already did. CPU time, file size and, optionally, memory and process count are limited per command (`COMMAND_*` settings).
+- `http` (off unless `HTTP_TASKS_ENABLED=true`) sends one request per attempt with `Idempotency-Key` set to the execution id and, when `HTTP_TASK_SIGNING_SECRET` is set, `X-Scheduler-Signature: t=<unix>,v1=<hex>`: HMAC-SHA256 of `"<t>.<METHOD>.<url>." + body`. 2xx completes the task; 408, 425, 429, 5xx, timeouts and connection errors retry; other 4xx and 3xx (redirects are not followed) fail at once. Workers refuse hosts that resolve to loopback, private, link-local (including 169.254.169.254) or other non-public addresses unless `HTTP_TASK_ALLOW_PRIVATE=true`, and connect to the address they checked. `headers` may not set `Host`, `Content-Length`, `Idempotency-Key`, `User-Agent` or `X-Scheduler-*`; bodies are limited to 8 KiB.
+- A payload that can never succeed (malformed, not allowed, an HTTP 4xx) fails at once without retries and is dead-lettered with reason `command_rejected` or `http_rejected`.
 
-`cron_expression` is required for `recurring` tasks (standard 5-field cron) and must be omitted for `one-time`.
+Scheduling fields on create and update:
+
+| Field | Applies to | Meaning |
+| --- | --- | --- |
+| `schedule_type` | all | `one-time`, `recurring` or `dependent` |
+| `next_execution_time` | `one-time` | ISO 8601 time to run |
+| `cron_expression` | `recurring` | Standard 5-field cron; required for `recurring`, omitted otherwise |
+| `timezone` | `recurring` | IANA name (default `UTC`, stored canonically: `Asia/Kolkata` → `Asia/Calcutta`). Cron fields match that zone's wall clock. A time skipped by a spring-forward change runs that much later (02:30 → 03:30); a repeated time runs once, at its first occurrence, so sub-hourly schedules pause for the repeated hour |
+| `misfire_policy` | `recurring` | What happens to slots missed by an outage or a long run: `skip` (default), `run_once` (run the latest missed slot now) or `catch_up` (run missed slots oldest first, at most `misfire_catch_up_limit`, 1–100, default 10). The slot already due when an outage began always runs |
+| `depends_on` | `dependent` | 1–20 ids of the caller's other tasks. The task waits (`waiting`) and runs once every one of them has completed successfully since its last trigger. Failed runs never trigger; a dependent that is already queued, running, paused or cancelled is not queued twice. Cycles and self-dependencies are refused |
 
 ---
 
@@ -513,6 +542,12 @@ CI runs the same suites with Postgres and RabbitMQ service containers. The concu
 task-submission harness is documented in `tests/concurrency/README.md`; the soak and its
 completion check (`tests/load/verify_soak.py`) in `tests/load/README.md`; and the queue
 topology check in `tests/topology/README.md`.
+
+`tests/scenarios/` runs the real processes together on one machine for behaviour the
+suites cannot show: two coordinators racing, a slow or missing database, a result
+backlog, three API replicas sharing one Redis budget, load at 1× and 2×, and nginx edge
+limits. Results and the two bugs they found are in
+[tests/scenarios/README.md](tests/scenarios/README.md).
 
 ---
 
@@ -656,7 +691,9 @@ whole-instance termination (PostgreSQL 33 s, API 38 s, RabbitMQ 42 s, Redis slot
 rebuild (7 s, marker row recovered); see
 [test-9 evidence](screenshots/deployment/test-9/README.md). The lab and its buckets were
 destroyed on 2026-12-14. These runs and the 2026-12-14 audit fixes are recorded in the
-[v1.7.0 record](docs/evolution/v1.7.0-aws-hardening-and-audit-fixes.md). v1.6.0 also added default-off
+[v1.7.0 record](docs/evolution/v1.7.0-aws-hardening-and-audit-fixes.md); the task features
+and local scenario measurements that followed are in the
+[v1.8.0 record](docs/evolution/v1.8.0-task-controls-and-scenarios.md). v1.6.0 also added default-off
 Phase 7 accelerators — read/idempotency caches, weighted tenant quotas, sharded ingress,
 W3C tracing, and bounded archival — validated locally against disposable PostgreSQL and
 the repository suites; they stayed off during the AWS re-validation. See the
@@ -842,8 +879,9 @@ These are known gaps, not hidden guarantees:
 - DB-backed timers are the default path, so classic TTL queues are only used for the `OUTBOX_ENABLED=false` rollback. If you keep `OUTBOX_ENABLED=false`, per-message TTL still expires at the queue head and reconciliation every 120s is the recovery bound.
 - Quorum queue mode is implemented and validated in the three-node AWS lab, but the Compose stack remains single-node/classic. Quorum membership is fixed at queue declaration; `deploy/ha-lab/deploy.sh` adds missing members, and the [runbook](docs/runbooks/failover.md#quorum-queue-membership) shows the manual check.
 - Jitter spreads load but is not admission control. API admission and coordinator backpressure are available but default to disabled/observe; turn them on only after load testing.
-- Missed recurring slots are skipped, not caught up. A long outage therefore resumes at the next future slot.
-- Delivery is at-least-once. Execution records are deduplicated by `executionId` and lease-guarded, but commands are not sandboxed and their external side effects are not exactly-once. A command can run twice if its lease expires while it is still running (for example after 60 s without a successful lease heartbeat).
+- Missed recurring slots are skipped by default; `misfire_policy` can run the latest one (`run_once`) or catch up a bounded number (`catch_up`). After a very long outage the planner looks back over a bounded window rather than every missed slot.
+- Dependent tasks trigger only on success, and triggers coalesce: an upstream success while the dependent is already queued or running does not queue a second run. A join only counts executions still in `task_executions`; archived history does not count.
+- Delivery is at-least-once. Execution records are deduplicated by `executionId` and lease-guarded, but command side effects are not exactly-once (commands and HTTP receivers get the execution id to deduplicate themselves). A command can run twice if its lease expires while it is still running (for example after 60 s without a successful lease heartbeat).
 - State changes, outbox rows, and scheduled-event rows are committed transactionally. Reconciliation and the reaper remain direct publisher-confirm operations; if one is lost, the next reconciliation or reaper cycle recovers it.
 - The outbox relay is a single logical consumer by default. It uses per-aggregate advisory locks so multiple relay instances do not process the same aggregate concurrently, and it pauses when task/result queue depth is high in enforce mode.
 - The reaper must remain enabled for stale-dispatch and lease recovery. Disabling it leaves crashed executions stuck until manual intervention.
@@ -852,7 +890,8 @@ These are known gaps, not hidden guarantees:
 - The Phase 7 default tenant quota applies to every user without an enabled `tenant_quotas` row. Enabling `TENANT_QUOTAS_ENABLED` without reviewing those defaults can deny low-volume users earlier than expected; use `RATE_LIMIT_MODE=observe` first.
 - The coordinator DB gate bounds concurrent connections but is not a long-lived `psycopg_pool`; workers do use `psycopg2.pool.ThreadedConnectionPool`.
 - The free-tier EC2 demo and Docker Compose both run a single PostgreSQL and RabbitMQ instance. The HA lab is real but not production-grade: Spot instances and a self-managed nginx/DNS entry point instead of a managed load balancer. Per-node nginx TLS `:8443`, S3-backed WAL-G PITR, a scoped AWS deployer role, and PagerDuty/Slack routing are implemented in the current tree. PostgreSQL/PgBouncer failover, RabbitMQ queue-leader loss, Redis Sentinel failover, and nginx/API-node failure were measured in AWS on 2026-11-12 ([test-7 evidence](screenshots/deployment/test-7/README.md)); PITR restore, a quorum network partition, per-node TLS, Redis Sentinel and container-level AZ loss on 2026-12-12 ([test-8](screenshots/deployment/test-8/README.md)); Redis Cluster, a whole-instance termination, real alert delivery, a 15-minute soak and PITR after a rebuild on 2026-12-13/14 ([test-9](screenshots/deployment/test-9/README.md)). Not measured: a real AZ outage, a multi-hour soak, and the Phase 7 features in AWS. See [the failover runbook](docs/runbooks/failover.md#drill-log) and [the AWS access runbook](docs/runbooks/aws-access.md).
-- Workers execute the configured command with the container's environment and permissions. Commands run without a shell (`command` is split on whitespace; `argv` is passed as given), and `COMMAND_ALLOWLIST` can restrict which executables run. It is empty by default; set it in production. Sandboxing (for example container-per-task) and resource limits are future work.
+- Commands run without a shell, as an unprivileged user, with a minimal environment and per-command CPU and file-size limits, but in the worker's container: they share its filesystem and network. `COMMAND_ALLOWLIST` is empty by default; set it in production. Container-per-task isolation and network policy are future work.
+- HTTP tasks resolve the host once and connect to the checked address, so DNS rebinding cannot reach a private address; redirects are not followed and `Retry-After` is not honoured (retries use the normal backoff).
 - `database/init.sql` is the baseline schema; future schema changes must use `database/migrations/`.
 
 ---

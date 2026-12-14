@@ -488,8 +488,14 @@ Results are higher volume than due wakeups, but the same rules apply:
 - Write the next recurring wakeup to the outbox in the same transaction (Phase 3).
 
 Do not pause the result consumer because `scheduler.tasks` is high. Results must keep
-draining so workers can free capacity. Pause it only for DB saturation, result-queue
-backlog, or shutdown.
+draining so workers can free capacity. Pause it only for DB saturation or shutdown.
+
+> **Correction (2026-12-14).** This section originally also paused the result consumer
+> for a result-queue backlog, and the implementation did. The coordinator is the only
+> consumer of `scheduler.results`, so that backlog could never drain and the
+> coordinator stayed paused for good. `tests/scenarios/result_backlog.py` showed it
+> (3,000 queued results, 0 of 40 due tasks run in two minutes); the gate now pauses
+> result processing only for `db_pool` / `db_waiters`, and the same run drains in 16 s.
 
 ---
 

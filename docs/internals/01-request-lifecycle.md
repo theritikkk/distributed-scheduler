@@ -71,13 +71,23 @@ TTL, and losing the publish after commit would lose the wakeup.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> scheduled: task created
+    [*] --> scheduled: one-time or recurring task created
+    [*] --> waiting: dependent task created
     scheduled --> running: due consumer creates slot
     running --> completed: result applied
     running --> failed: result after final attempt
     running --> scheduled: recurring result schedules next slot
+    waiting --> scheduled: every dependency succeeded
+    completed --> scheduled: POST /run, or a dependent re-triggered
+    failed --> scheduled: POST /run, or a dependent re-triggered
+    scheduled --> paused: POST /pause
+    running --> paused: POST /pause (the run finishes)
+    waiting --> paused: POST /pause
+    paused --> scheduled: POST /resume
+    paused --> waiting: POST /resume (dependent)
     scheduled --> cancelled: PUT status=cancelled
     running --> cancelled: PUT status=cancelled
+    paused --> cancelled: PUT status=cancelled
     completed --> [*]
     failed --> [*]
     cancelled --> [*]
@@ -96,6 +106,34 @@ pending `scheduled_events` rows cancelled; the task row and its history stay.
 executions and attempts) and commits the same `task.cancelled` row in that transaction,
 so its pending timer is cancelled too. Before 2026-12-14 `DELETE` wrote no event and the
 timer was left to fire and be skipped by the due consumer.
+
+### Pause, resume and run now
+
+- `POST /api/v1/tasks/:id/pause` locks the row, sets `paused` and commits a
+  `task.paused` outbox row. The relay cancels the task's pending `wakeup` timers but
+  not a `retry` timer, so a run in progress finishes; the result consumer and the
+  reaper never move a task out of `paused`.
+- `POST /api/v1/tasks/:id/resume` plans from now: the next cron slot for a recurring
+  task (slots that passed while paused are skipped), the stored time for a one-time
+  task that has not run (or its earlier outcome if it ran while paused), `waiting` for
+  a dependent task, and `running` if a run was still in progress.
+- `POST /api/v1/tasks/:id/run` sets the next-run slot to the database's `NOW()` and
+  commits `task.scheduled`. The run's result then plans the following cron slot, so a
+  recurring schedule continues. `409` while a run is in progress or the task is
+  paused or cancelled.
+
+### Dependent tasks
+
+A `dependent` task is created in `waiting` with its edges in `task_dependencies`
+(1–20 tasks of the same user; the API refuses self-dependencies and cycles with a
+recursive CTE under a per-user advisory lock). It has no timer. When a result marks an
+upstream execution `completed`, `trigger_dependents()` (coordinator
+`internal/dependencies.py`), in the same transaction, locks each dependent that is
+`waiting`, `completed` or `failed` and schedules it if every dependency has a
+completed execution newer than the dependent's `last_triggered_at` (or creation).
+Failed runs never trigger, and a dependent that is already scheduled, running, paused
+or cancelled is not queued twice. `DELETE` refuses (409) to remove a task that others
+depend on.
 
 ## Why the ID is generated before the insert
 
