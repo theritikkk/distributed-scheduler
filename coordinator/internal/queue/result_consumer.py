@@ -21,6 +21,7 @@ from internal.tracing import extract_context, start_span
 from metrics import (
     COORDINATOR_ID,
     CONSUMER_ERRORS,
+    CONSUMER_LAST_SEEN,
     CONSUMER_RECONNECTS,
     DISPATCH_LATENCY,
     RESULTS_APPLIED,
@@ -323,6 +324,9 @@ def run_result_consumer(
             backoff = 1.0
 
             while True:
+                CONSUMER_LAST_SEEN.labels(
+                    coordinator_id=COORDINATOR_ID, consumer="result"
+                ).set(time.time())
                 if backpressure is not None and not backpressure.allow("result"):
                     connection.process_data_events(time_limit=0.2)
                     continue

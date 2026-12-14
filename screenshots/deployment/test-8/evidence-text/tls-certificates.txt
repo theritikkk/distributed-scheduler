@@ -1,0 +1,18 @@
+=== node1 (13.126.200.233)
+subject= /CN=scheduler-ha-lab
+issuer= /CN=scheduler-ha-lab
+            Not Before: Dec 12 07:58:37 2026 GMT
+            Not After : Mar 16 07:58:37 2029 GMT
+                DNS:localhost, DNS:scheduler-ha-lab, IP Address:127.0.0.1, IP Address:172.31.32.222, IP Address:172.31.2.16, IP Address:172.31.31.226, IP Address:13.126.200.233, IP Address:15.252.136.53, IP Address:13.235.58.88
+=== node2 (15.252.136.53)
+subject= /CN=scheduler-ha-lab
+issuer= /CN=scheduler-ha-lab
+            Not Before: Dec 12 07:58:37 2026 GMT
+            Not After : Mar 16 07:58:37 2029 GMT
+                DNS:localhost, DNS:scheduler-ha-lab, IP Address:127.0.0.1, IP Address:172.31.32.222, IP Address:172.31.2.16, IP Address:172.31.31.226, IP Address:13.126.200.233, IP Address:15.252.136.53, IP Address:13.235.58.88
+=== node3 (13.235.58.88)
+subject= /CN=scheduler-ha-lab
+issuer= /CN=scheduler-ha-lab
+            Not Before: Dec 12 07:58:37 2026 GMT
+            Not After : Mar 16 07:58:37 2029 GMT
+                DNS:localhost, DNS:scheduler-ha-lab, IP Address:127.0.0.1, IP Address:172.31.32.222, IP Address:172.31.2.16, IP Address:172.31.31.226, IP Address:13.126.200.233, IP Address:15.252.136.53, IP Address:13.235.58.88

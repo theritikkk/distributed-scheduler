@@ -103,8 +103,8 @@ On timeout or connection failure:
 The fallback bucket is conservative:
 
 ```text
-fallback_capacity = min(scope_capacity, RATE_LIMIT_FALLBACK_RPS)
-fallback_refill   = min(scope_refill,  RATE_LIMIT_FALLBACK_RPS)
+fallback_capacity = min(scope_capacity, LOCAL_FALLBACK_RPS)
+fallback_refill   = min(scope_refill,  LOCAL_FALLBACK_RPS)
 ```
 
 It is per API replica, so during a Redis outage the effective global limit can be

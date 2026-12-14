@@ -1,0 +1,23 @@
+==> redis-failover
+    started: 2026-12-12T08:59:39Z
+    log:     /Users/ritikraj/Documents/GitHub/distributed-scheduler/deploy/ha-lab/drills/results/redis-failover-20261212T085939Z.log
+    mode:    sentinel
+==> locating the current Sentinel master
+    master:  172.31.32.222:6379 (node1)
+==> killing the Redis master container
+==> waiting for Sentinel to promote a replica
+    new:     172.31.31.226:6379 (node3)
+    RTO:     10s
+==> checking Sentinel quorum
+OK 3 usable Sentinels. Quorum and failover authorization can be reached==> restarting the old master
+==> waiting for the old master to rejoin as a replica
+==> verifying the API through node1 TLS
+    https://13.126.200.233:8443/ready is healthy
+
+Redis Sentinel failover measured:
+  old master: 172.31.32.222:6379 (node1)
+  new master: 172.31.31.226:6379 (node3)
+  RTO:        10s
+  old master rejoined as a replica; Sentinel quorum OK; API ready.
+
+Redis failover drill passed (sentinel mode).

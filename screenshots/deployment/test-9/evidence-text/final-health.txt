@@ -1,0 +1,114 @@
+### patroni
++ Cluster: scheduler (7719157674108436550) --------+----+-----------+
+| Member | Host         | Role         | State     | TL | Lag in MB |
++--------+--------------+--------------+-----------+----+-----------+
+| node1  | 172.31.34.1  | Leader       | running   |  1 |           |
+| node2  | 172.31.1.7   | Replica      | streaming |  1 |         0 |
+| node3  | 172.31.25.67 | Sync Standby | streaming |  1 |         0 |
++--------+--------------+--------------+-----------+----+-----------+
+### patroni-config
+synchronous_mode: true
+synchronous_mode_strict: false
+### rabbitmq
+running_nodes=rabbit@node1,rabbit@node2,rabbit@node3
+partitions={}
+alarms=[]
+Timeout: 60.0 seconds ...
+Listing queues for vhost / ...
+name	type	leader	members	messages	consumers
+scheduler.due	quorum	rabbit@node1	[rabbit@node1, rabbit@node3, rabbit@node2]	0	0
+scheduler.tasks.dlq	quorum	rabbit@node3	[rabbit@node3, rabbit@node2, rabbit@node1]	0	0
+scheduler.results	quorum	rabbit@node2	[rabbit@node2, rabbit@node3, rabbit@node1]	0	0
+scheduler.tasks	quorum	rabbit@node2	[rabbit@node2, rabbit@node3, rabbit@node1]	0	18
+### redis
+-- port 7001
+cluster_state:ok
+cluster_slots_assigned:16384
+cluster_slots_ok:16384
+cluster_known_nodes:6
+cluster_size:3
+-- port 7002
+cluster_state:ok
+cluster_slots_assigned:16384
+cluster_slots_ok:16384
+cluster_known_nodes:6
+cluster_size:3
+1d71a192b8591d680cdb9115bf9486eee5393b0b 172.31.34.1:7002@17002 slave 509349c783699d4b08f938cc2887c53638a096c9 0 1797256797000 3 connected
+509349c783699d4b08f938cc2887c53638a096c9 172.31.25.67:7001@17001 master - 0 1797256798000 3 connected 10923-16383
+e58ff2497ab3712daa29220710294aae002144df 172.31.25.67:7002@17002 slave 0fa92fc8097bbcdeaea3d419fb3672150c208f6f 0 1797256798436 2 connected
+64d1f0ebe69392e79c9a9b6e86fd16e188d228c1 172.31.1.7:7002@17002 slave 9dc38935c0723b24b6f174bd874eb1f0dfb9fd07 0 1797256797425 1 connected
+0fa92fc8097bbcdeaea3d419fb3672150c208f6f 172.31.1.7:7001@17001 master - 0 1797256797121 2 connected 5461-10922
+9dc38935c0723b24b6f174bd874eb1f0dfb9fd07 172.31.34.1:7001@17001 myself,master - 0 0 1 connected 0-5460
+### containers-data
+NAME                                     IMAGE                                           COMMAND                  SERVICE              CREATED         STATUS                   PORTS
+scheduler-ha-data-etcd-1                 quay.io/coreos/etcd:v3.5.15                     "/usr/local/bin/etcd"    etcd                 6 minutes ago   Up 5 minutes (healthy)   
+scheduler-ha-data-haproxy-1              haproxy:2.9-alpine                              "docker-entrypoint.s…"   haproxy              6 minutes ago   Up 6 minutes             
+scheduler-ha-data-nginx-1                nginx:1.27-alpine                               "/docker-entrypoint.…"   nginx                36 hours ago    Up 36 hours              
+scheduler-ha-data-nginx-exporter-1       nginx/nginx-prometheus-exporter:1.4.1           "/usr/bin/nginx-prom…"   nginx-exporter       36 hours ago    Up 36 hours              
+scheduler-ha-data-node-exporter-1        prom/node-exporter:v1.8.2                       "/bin/node_exporter …"   node-exporter        6 minutes ago   Up 6 minutes             
+scheduler-ha-data-patroni-1              ongres/patroni:v4.0.4-pg16.6-build-6.39         "patroni /etc/patron…"   patroni              6 minutes ago   Up 6 minutes             
+scheduler-ha-data-pgbouncer-1            edoburu/pgbouncer:latest                        "/entrypoint.sh /usr…"   pgbouncer            6 minutes ago   Up 6 minutes (healthy)   
+scheduler-ha-data-pgbouncer-exporter-1   prometheuscommunity/pgbouncer-exporter:latest   "/bin/pgbouncer_expo…"   pgbouncer-exporter   6 minutes ago   Up 6 minutes             
+scheduler-ha-data-rabbitmq-1             rabbitmq:3.13-management-alpine                 "docker-entrypoint.s…"   rabbitmq             6 minutes ago   Up 6 minutes (healthy)   
+scheduler-ha-data-rabbitmq-exporter-1    kbudde/rabbitmq-exporter:latest                 "/rabbitmq_exporter"     rabbitmq-exporter    36 hours ago    Up 36 hours (healthy)    
+scheduler-ha-data-redis-cluster-1-1      redis:7-alpine                                  "docker-entrypoint.s…"   redis-cluster-1      6 minutes ago   Up 6 minutes             
+scheduler-ha-data-redis-cluster-2-1      redis:7-alpine                                  "docker-entrypoint.s…"   redis-cluster-2      6 minutes ago   Up 6 minutes             
+scheduler-ha-data-redis-exporter-1       oliver006/redis_exporter:latest                 "/redis_exporter"        redis-exporter       6 minutes ago   Up 6 minutes             
+### containers-app
+NAME                              IMAGE                          COMMAND                  SERVICE        CREATED         STATUS                   PORTS
+scheduler-ha-app-alertmanager-1   prom/alertmanager:v0.27.0      "/bin/sh /entrypoint…"   alertmanager   3 minutes ago   Up 3 minutes (healthy)   0.0.0.0:9093->9093/tcp, [::]:9093->9093/tcp
+scheduler-ha-app-api-gateway-1    scheduler-ha-app-api-gateway   "docker-entrypoint.s…"   api-gateway    3 minutes ago   Up 3 minutes             0.0.0.0:3000->3000/tcp, [::]:3000->3000/tcp
+scheduler-ha-app-coordinator-1    scheduler-ha-app-coordinator   "python main.py"         coordinator    3 minutes ago   Up 3 minutes             0.0.0.0:9090->9090/tcp, [::]:9090->9090/tcp
+scheduler-ha-app-grafana-1        grafana/grafana:latest         "/run.sh"                grafana        3 minutes ago   Up 3 minutes             0.0.0.0:3001->3000/tcp, [::]:3001->3000/tcp
+scheduler-ha-app-loki-1           grafana/loki:2.9.0             "/usr/bin/loki -conf…"   loki           3 minutes ago   Up 3 minutes             3100/tcp
+scheduler-ha-app-prometheus-1     prom/prometheus:v2.55.1        "/bin/prometheus --c…"   prometheus     3 minutes ago   Up 3 minutes             0.0.0.0:9091->9090/tcp, [::]:9091->9090/tcp
+scheduler-ha-app-promtail-1       grafana/promtail:2.9.0         "/usr/bin/promtail -…"   promtail       3 minutes ago   Up 3 minutes             
+worker-1                          scheduler-ha-app-worker-1      "python main.py"         worker-1       3 minutes ago   Up 3 minutes             0.0.0.0:9101->9100/tcp, [::]:9101->9100/tcp
+worker-2                          scheduler-ha-app-worker-2      "python main.py"         worker-2       3 minutes ago   Up 3 minutes             0.0.0.0:9102->9100/tcp, [::]:9102->9100/tcp
+worker-3                          scheduler-ha-app-worker-3      "python main.py"         worker-3       3 minutes ago   Up 3 minutes             0.0.0.0:9103->9100/tcp, [::]:9103->9100/tcp
+### https
+https://127.0.0.1:8443/ready 200
+https://127.0.0.1:8443/health 200
+### pitr-config
+WALG_RETENTION_FULL=7
+REDIS_MODE=cluster
+WALG_S3_PREFIX=s3://scheduler-ha-lab-pitr-00b76fd6/wal-test9c
+on
+wal-g wal-push %p
+ archived_count | failed_count |    last_archived_wal     |      last_archived_time       | last_failed_time 
+----------------+--------------+--------------------------+-------------------------------+------------------
+             12 |            0 | 000000010000000000000009 | 2026-12-14 13:59:48.934471+00 | 
+(1 row)
+
+INFO: 2026/12/14 13:59:59.528875 List backups from storages: [default]
+backup_name                   modified             wal_file_name            storage_name
+base_000000010000000000000005 2026-12-14T13:56:40Z 000000010000000000000005 default
+### timers
+NEXT                        LEFT     LAST                        PASSED       UNIT                          ACTIVATES
+Mon 2026-12-14 14:00:58 UTC 59s left Mon 2026-12-14 13:58:58 UTC 1min 0s ago  scheduler-wal-g-metrics.timer scheduler-wal-g-metrics.service
+Mon 2026-12-14 20:06:28 UTC 6h left  Mon 2026-12-14 08:30:12 UTC 5h 29min ago scheduler-wal-g-backup.timer  scheduler-wal-g-backup.service
+
+2 timers listed.
+Pass --all to see loaded but inactive timers, too.
+active
+active
+### pitr-metrics
+# HELP scheduler_pitr_is_primary Whether this node is the current Patroni primary.
+# TYPE scheduler_pitr_is_primary gauge
+scheduler_pitr_is_primary{topology="ha"} 1
+# HELP scheduler_pitr_last_attempt_success Whether the most recent backup attempt succeeded (1) or failed (0).
+# TYPE scheduler_pitr_last_attempt_success gauge
+scheduler_pitr_last_attempt_success{topology="ha"} 1
+# HELP scheduler_pitr_last_success_timestamp_seconds Unix timestamp of the last successful base backup.
+# TYPE scheduler_pitr_last_success_timestamp_seconds gauge
+scheduler_pitr_last_success_timestamp_seconds{topology="ha"} 1797256599
+# HELP scheduler_pitr_backup_duration_seconds Duration of the most recent successful backup.
+# TYPE scheduler_pitr_backup_duration_seconds gauge
+scheduler_pitr_backup_duration_seconds{topology="ha"} 2
+# HELP scheduler_wal_archive_failed_total PostgreSQL archive_command failures since startup.
+# TYPE scheduler_wal_archive_failed_total gauge
+scheduler_wal_archive_failed_total{topology="ha"} 0
+# HELP scheduler_wal_archive_last_archived_age_seconds Age of the last archived WAL segment, or -1 if none.
+# TYPE scheduler_wal_archive_last_archived_age_seconds gauge
+scheduler_wal_archive_last_archived_age_seconds{topology="ha"} 11
+### done

@@ -61,3 +61,15 @@ scrape_configs:
     file_sd_configs:
       - files:
           - /etc/prometheus/targets/redis.json
+
+  - job_name: nginx
+    metrics_path: /metrics
+    file_sd_configs:
+      - files:
+          - /etc/prometheus/targets/nginx.json
+
+  - job_name: node
+    metrics_path: /metrics
+    file_sd_configs:
+      - files:
+          - /etc/prometheus/targets/node.json

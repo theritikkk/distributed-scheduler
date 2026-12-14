@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh WAL-G and PostgreSQL archive metrics for PITR alerts
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/scheduler-wal-g-backup --metrics-only
+User=root
+Nice=10

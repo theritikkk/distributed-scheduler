@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh PITR health metrics every two minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=30s
+Unit=scheduler-wal-g-metrics.service
+
+[Install]
+WantedBy=timers.target

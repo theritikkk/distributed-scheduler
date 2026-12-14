@@ -8,25 +8,33 @@ actually exercised from what is a design expectation.
 
 | Failed component | Blast radius | What survives | Automatic recovery | Evidence |
 | --- | --- | --- | --- | --- |
-| PostgreSQL primary | Writes fail until Patroni promotes the sync standby | All committed tasks, executions, outbox, timers | Patroni + HAProxy `/primary`; PgBouncer reconnects | Live lab drill: RPO 0, ~2.8 s |
+| PostgreSQL primary | Writes fail until Patroni promotes the sync standby | All committed tasks, executions, outbox, timers | Patroni + HAProxy `/primary`; PgBouncer reconnects | Live lab: v1.6.0 720/720, RPO 0, leader in 1 s, 5.28 s max pause (2026-11-12); v1.4.0 ~2.8 s |
 | Synchronous standby | No RPO change; primary continues | Everything | Replica rebuild / `pg_rewind` | Design; not separately drilled |
 | etcd majority | Patroni cannot fail over or change DCS state | Running PostgreSQL keeps serving | Restore quorum | Design; not drilled |
-| RabbitMQ node | Quorum leader re-election; brief publish/consume errors | Confirmed quorum messages (majority intact) | Queue leader election + client reconnect | Live lab: 301-message backlog retained |
+| RabbitMQ node | Quorum leader re-election; brief publish/consume errors | Confirmed quorum messages (majority intact) | Queue leader election + client reconnect | Live lab: v1.6.0 200-message backlog retained, 2 s election; v1.4.0 301-message backlog |
 | RabbitMQ majority | Producers/consumers cannot reach quorum | PostgreSQL outbox/timer rows | Resume when quorum returns | Local partition harness: minority pause, then drain |
-| Redis standalone / Sentinel master | Rate-limit decisions fail briefly | Task state (Redis is not authoritative) | Sentinel promotion or local fallback bucket | Live lab: no 5xx, 59 fallback requests |
-| Redis Cluster master | Slots on that master unavailable briefly | Task state | Replica promotion, `MOVED`/`ASK` handling | Local six-node harness with `CLUSTER FAILOVER FORCE` |
-| PgBouncer | New DB connections fail on that node | Other nodes' poolers and the direct HAProxy path | Health check restart; connection retry | Local harness; pooler is per node |
-| HAProxy | That node's API/DB/RabbitMQ entry point fails | Other nodes | Client/nginx retries another node | Local nginx failover harness |
-| nginx (node1) | The `:8081` entry point fails | Per-node HAProxy `:8080` still serves | None automatic today | Known single point of failure |
-| API replica | In-flight requests fail | Durable task + idempotency rows | nginx/HAProxy rotates to another replica | Load test: 0 failed submissions |
+| Redis standalone / Sentinel master | Rate-limit decisions fail briefly | Task state (Redis is not authoritative) | Sentinel promotion or local fallback bucket | Live lab: v1.6.0 0 5xx, Sentinel 5.95 s, proxy 6.96 s; v1.4.0 59 fallback requests |
+| Redis Cluster master | Slots on that master unavailable briefly | Task state | Replica promotion, `MOVED`/`ASK` handling | Local six-node harness with `CLUSTER FAILOVER FORCE`; AWS drill script exists but is not yet measured |
+| PgBouncer | New DB connections fail on that node | Other nodes' poolers and the direct HAProxy path | Health check restart; connection retry | Local harness; live AWS traffic during the 2026-11-12 drills |
+| HAProxy | That node's API/DB/RabbitMQ entry point fails | Other nodes | Client/nginx retries another node | Live AWS drill: node3 HAProxy loss, nginx retried; 3 client failures in 720 |
+| API replica | In-flight requests fail | Durable task + idempotency rows | nginx/HAProxy rotates to another replica | Live AWS drill: 717/720 accepted, all accepted completed (2026-11-12) |
+| nginx (one node) | That node's TLS entry point fails | The other two nodes' nginx `:8443` endpoints and all per-node HAProxy listeners | Client retry; optional Route53 health checks remove the node | Per-node TLS harness; not yet measured as a full AWS node loss |
 | Worker | In-flight execution is redelivered | Execution row, lease, attempt history | Lease expiry + reaper; duplicate claim prevented | Unit/integration tests; live load test |
 | Coordinator | Timers/results pause | Outbox and timer rows | Another coordinator or restart drains them | Backpressure and relay tests |
-| Host / AZ | One third of the data plane | Quorum/majority on the remaining two nodes | Patroni/etcd/RabbitMQ majority | Design; Spot lab is not production |
+| Host / AZ | One third of the data plane | Quorum/majority on the remaining two nodes | Patroni/etcd/RabbitMQ majority | Measured 2026-12-12: PostgreSQL 17 s, API 20 s, RabbitMQ 24 s, rejoin 47 s; Spot lab is not production |
 
-**Not validated in AWS after v1.5.0:** the lab was destroyed after the v1.4.0
-drills. PgBouncer, PITR, nginx, quorum partition behavior, and Redis Cluster
-were validated locally or at configuration level. Do not describe a live re-run
-that did not happen.
+**AWS validation status:** the v1.6.0 code was re-validated on a fresh three-node
+lab on 2026-11-12. That run exercised PostgreSQL primary loss, RabbitMQ
+queue-leader loss, Redis Sentinel failover with enforce-mode limiting, and
+API/HAProxy node failure through nginx, with PgBouncer on the application path
+and 29/29 Prometheus targets up. The 2026-12-12 hardening run then measured
+per-node TLS, S3-backed WAL-G PITR (7 s restore), a quorum network partition
+(23 s minority window, zero accepted messages lost), Redis Sentinel failover
+(10 s), and full AZ loss (PostgreSQL 17 s, API 20 s, RabbitMQ 24 s, 47 s node
+rejoin), with 60 rules and 35/35 targets. Redis Cluster mode and a real pager
+delivery remain unmeasured. See the
+[test-8 evidence](../../screenshots/deployment/test-8/README.md) and the
+[drill README](../../deploy/ha-lab/drills/README.md).
 
 ## PostgreSQL failover
 
@@ -171,24 +179,34 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-    C[Client] --> N[nginx node1 :8081]
-    N --> H1[HAProxy node1 :8080]
-    N --> H2[HAProxy node2 :8080]
-    N --> H3[HAProxy node3 :8080]
+    C[Client] --> D[Optional Route53 / managed LB]
+    D --> N1[nginx node1 :8443 TLS]
+    D --> N2[nginx node2 :8443 TLS]
+    D --> N3[nginx node3 :8443 TLS]
+    N1 --> H1[HAProxy node1 :8080]
+    N2 --> H2[HAProxy node2 :8080]
+    N3 --> H3[HAProxy node3 :8080]
     H1 --> A1[API node1]
     H2 --> A2[API node2]
     H3 --> A3[API node3]
-    H1 -.->|health check fails| N
+    H1 -.->|health check fails| N1
 ```
 
 - nginx removes a failed upstream after `max_fails=2` within `fail_timeout=10s`
   and retries the next node via `proxy_next_upstream`.
 - HAProxy independently health-checks each API `/health` and Patroni's `/primary`
   for PostgreSQL, so a node with a dead API or an old primary is not selected.
-- **node1 is a single point of failure for the external `:8081` endpoint.** The
-  per-node `:8080` listeners still work. Production needs nginx on every node
-  behind DNS/a managed LB, or a managed load balancer. See
+- Each node terminates TLS on `:8443` and serves only health/redirect on `:8081`;
+  HAProxy `:8080` is VPC-only, so there is no public plaintext API path.
+- Losing one node removes that node's TLS endpoint, but the other two keep serving.
+  Optional Route53 multivalue health checks remove the failed node from DNS. A managed
+  NLB/ALB remains the production default. See
   [08 — load balancing](08-load-balancing.md).
+- **Live drill (2026-11-12):** node2 API and node3 HAProxy were stopped while
+  traffic streamed through node1's then node1-only nginx. 717/720 requests were
+  accepted and all 717 completed exactly once; the three failures were one 15 s
+  client timeout and two 502s while nginx raced its passive health check. This is
+  the measured recovery window for that topology, not a zero-failure guarantee.
 
 ## PITR (point-in-time recovery)
 
@@ -205,12 +223,14 @@ flowchart TD
     Verify --> Cutover[Repoint HAProxy / Patroni]
 ```
 
-The local drill (`tests/pitr/`) restored the same base backup to two target times:
-target 1 returned 20 rows, target 2 returned 30 rows, and rows 31–40 (after both
-targets) were absent. Both instances promoted. The production procedure and the
-pgBackRest/WAL-G design are in
-[06 — PostgreSQL, pooling, PITR](06-postgres-pooling-pitr.md#pitr-design) and the
-[restore runbook](../runbooks/failover.md#pitr-restore-validation).
+The deterministic local drill (`tests/pitr/`) restored the same base backup to two
+target times: target 1 returned 20 rows, target 2 returned 30 rows, and rows 31–40
+(after both targets) were absent. Both instances promoted. The current lab also
+deploys WAL-G to S3 and a base-backup timer; `deploy/ha-lab/drills/pitr-restore.sh`
+restores into a separate volume and measures time-to-queryable. That AWS measurement
+is not recorded yet. The procedure and design are in
+[06 — PostgreSQL, pooling, PITR](06-postgres-pooling-pitr.md#pitr) and the
+[restore runbook](../runbooks/failover.md#pitr-restore-validation-and-production-procedure).
 
 ## Recovery order
 

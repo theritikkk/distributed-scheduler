@@ -1,0 +1,6 @@
+email=pitr9-20261214T135834Z@example.com
+task_name=pitr-marker-20261214T135834Z
+task_id=78c6486b-cd68-48c1-ba44-d7199a52d76c
+task_status=scheduled
+next_execution_time=2026-12-14T14:58:34.948550Z
+marker_created_utc=20261214T135834Z

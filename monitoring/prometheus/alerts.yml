@@ -266,6 +266,20 @@ groups:
           summary: "Coordinator consumers are reconnecting repeatedly"
           description: "RabbitMQ connections are unstable. Check broker health, network, and consumer error logs."
 
+      # The due/result consumers use basic_get() pull loops, so RabbitMQ consumer
+      # counts are zero by design. This app-level heartbeat is the liveness check.
+      - alert: CoordinatorConsumerLoopStalled
+        expr: |
+          min by (consumer) (
+            time() - scheduler_consumer_last_seen_timestamp_seconds
+          ) > 60
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Coordinator {{ $labels.consumer }} pull loop is stalled"
+          description: "No pull-loop iteration has completed for {{ $value | humanizeDuration }}. Check coordinator logs, database connectivity, backpressure state, and RabbitMQ health. A stopped coordinator process is covered by ServiceTargetDown."
+
       - alert: DueQueueBacklogHigh
         expr: max(scheduler_queue_depth{queue="scheduler.due"}) > 500
         for: 5m
@@ -303,15 +317,19 @@ groups:
           summary: "RabbitMQ reports a network partition"
           description: "A broker sees a partition. With cluster_partition_handling=pause_minority the minority side pauses; restore connectivity and verify quorum queue members before resuming traffic."
 
+      # Only scheduler.tasks has long-lived consumers (the workers). The due and
+      # result queues are drained by coordinator basic_get() pull loops, which
+      # RabbitMQ reports as zero consumers; their liveness is covered by
+      # CoordinatorConsumerLoopStalled instead.
       - alert: RabbitMQQueueConsumersMissing
         expr: |
-          rabbitmq_queue_consumers{queue=~"scheduler.tasks|scheduler.due|scheduler.results"} == 0
+          rabbitmq_queue_consumers{queue="scheduler.tasks"} == 0
         for: 5m
         labels:
           severity: critical
         annotations:
-          summary: "No consumers on {{ $labels.queue }}"
-          description: "A quorum queue has zero consumers for 5m. Check worker/coordinator connectivity, broker health, and whether the queue is paused by a partition or alarm."
+          summary: "No consumers on scheduler.tasks"
+          description: "The worker queue has zero consumers for 5m. Check worker connectivity, broker health, and whether the queue is paused by a partition or alarm."
 
       - alert: RabbitMQUnackedMessagesHigh
         expr: |
@@ -327,7 +345,7 @@ groups:
       # These selectors require topology="ha", which deploy.sh attaches to the
       # HA target files. The single-node Compose stack never matches them.
       - alert: HAInfrastructureTargetDown
-        expr: up{job=~"patroni|haproxy|pgbouncer|redis",topology="ha"} == 0
+        expr: up{job=~"patroni|haproxy|pgbouncer|redis|nginx|node",topology="ha"} == 0
         for: 2m
         labels:
           severity: critical
@@ -475,13 +493,92 @@ groups:
           description: "At least one Redis replica reports master_link_up=0. Sentinel failover capacity is reduced."
 
       - alert: RedisMasterHasNoReplicas
-        expr: max(redis_connected_slaves{topology="ha"}) < 2
+        # Sentinel expects two replicas on the elected master; a Redis Cluster
+        # master expects one. The exporter scrapes only :7001, so the
+        # redis_instance_info role label keeps replica-side zeroes out of the
+        # aggregate. min() detects a single unhealthy master, not just the
+        # healthiest one.
+        expr: |
+          (
+            min(
+              redis_connected_slaves{topology="ha"}
+              and on(instance)
+              redis_instance_info{topology="ha", role="master", redis_mode="cluster"}
+            ) < 1
+          )
+          or
+          (
+            min(
+              redis_connected_slaves{topology="ha"}
+              and on(instance)
+              redis_instance_info{topology="ha", role="master", redis_mode!="cluster"}
+            ) < 2
+          )
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "Redis master has fewer than two replicas"
-          description: "The elected master reports {{ $value }} connected replicas. Check Sentinel topology and replica health."
+          summary: "Redis master has no replica (cluster) or fewer than two (sentinel)"
+          description: "The elected master reports {{ $value }} connected replicas. Cluster masters need at least one replica; a Sentinel master needs two. Check replica health and placement."
+
+      # --- PITR: WAL-G base backups and PostgreSQL WAL archiving ---
+      - alert: PitrBackupFailing
+        expr: |
+          scheduler_pitr_last_attempt_success{topology="ha"} == 0
+          and on(instance, job)
+          scheduler_pitr_is_primary{topology="ha"} == 1
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The last WAL-G base backup failed"
+          description: "The current Patroni primary reports a failed backup attempt. Check scheduler-wal-g-backup.service, S3 reachability, the instance role, and WAL-G logs. WAL archiving may still be running, so PITR is not necessarily lost yet."
+
+      - alert: PitrBackupNeverSucceeded
+        expr: max(scheduler_pitr_last_success_timestamp_seconds{topology="ha"}) == 0
+        for: 2h
+        labels:
+          severity: critical
+        annotations:
+          summary: "No WAL-G base backup has ever succeeded"
+          description: "The backup timer has run for two hours without recording a successful base backup. Check scheduler-wal-g-backup.service, the S3 prefix, the instance profile, and WAL-G logs."
+
+      - alert: PitrBackupStale
+        expr: |
+          max(scheduler_pitr_last_success_timestamp_seconds{topology="ha"}) > 0
+          and
+          time() - max(scheduler_pitr_last_success_timestamp_seconds{topology="ha"}) > 36 * 3600
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No successful WAL-G base backup in 36h"
+          description: "The newest successful base backup is more than 36h old. WAL segments alone are not a complete restore path. Check the backup timer and S3 bucket."
+
+      - alert: WALArchiveStalled
+        expr: |
+          (
+            scheduler_wal_archive_last_archived_age_seconds{topology="ha"} > 900
+            or
+            scheduler_wal_archive_last_archived_age_seconds{topology="ha"} < 0
+          )
+          and on(instance, job)
+          scheduler_pitr_is_primary{topology="ha"} == 1
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL WAL archiving is stalled"
+          description: "The current primary has not archived a WAL segment in 15m, or has never archived one. Check archive_command, WAL-G credentials, S3 connectivity, and pg_stat_archiver."
+
+      - alert: WALArchiveFailures
+        expr: max(delta(scheduler_wal_archive_failed_total{topology="ha"}[15m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL archive_command failures detected"
+          description: "pg_stat_archiver.failed_count increased in the last 15m. PostgreSQL retains WAL until archiving succeeds, so the data volume will grow."
 
       # --- Phase 7: optional Redis cache, tenant quotas, tracing, archival ---
       - alert: CacheErrorRateHigh

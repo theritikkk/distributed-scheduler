@@ -1,0 +1,240 @@
+[
+  {
+    "method": "POST",
+    "url": "https://webhook.site/99138a9d-13b3-43e6-b74a-650d18511cf7",
+    "created_at": "2026-12-13 01:40:20",
+    "content_type": [
+      "application/json"
+    ],
+    "content": {
+      "receiver": "default",
+      "status": "resolved",
+      "alerts": [
+        {
+          "status": "resolved",
+          "labels": {
+            "alertname": "DeliveryTestInfo",
+            "instance": "lab",
+            "job": "delivery-test",
+            "severity": "info"
+          },
+          "annotations": {
+            "description": "Info alert from tests/alert-delivery/run.sh",
+            "summary": "Info delivery test"
+          },
+          "startsAt": "2026-12-13T01:40:05Z",
+          "endsAt": "2026-12-13T01:40:20Z",
+          "generatorURL": "",
+          "fingerprint": "430f28baebde0c35"
+        }
+      ],
+      "groupLabels": {
+        "alertname": "DeliveryTestInfo",
+        "severity": "info"
+      },
+      "commonLabels": {
+        "alertname": "DeliveryTestInfo",
+        "instance": "lab",
+        "job": "delivery-test",
+        "severity": "info"
+      },
+      "commonAnnotations": {
+        "description": "Info alert from tests/alert-delivery/run.sh",
+        "summary": "Info delivery test"
+      },
+      "externalURL": "http://20d5bcf52422:9093",
+      "version": "4",
+      "groupKey": "{}:{alertname=\"DeliveryTestInfo\", severity=\"info\"}",
+      "truncatedAlerts": 0
+    }
+  },
+  {
+    "method": "POST",
+    "url": "https://webhook.site/99138a9d-13b3-43e6-b74a-650d18511cf7",
+    "created_at": "2026-12-13 01:40:19",
+    "content_type": [
+      "application/json"
+    ],
+    "content": {
+      "channel": "#alerts-test",
+      "username": "Alertmanager",
+      "attachments": [
+        {
+          "title": "[FIRING] DeliveryTestWarning",
+          "title_link": "http://20d5bcf52422:9093/#/alerts?receiver=slack",
+          "text": "Warning delivery test\\nWarning alert from tests/alert-delivery/run.sh",
+          "fallback": "[FIRING:1] DeliveryTestWarning warning (lab delivery-test) | http://20d5bcf52422:9093/#/alerts?receiver=slack",
+          "callback_id": "",
+          "footer": "",
+          "color": "danger",
+          "mrkdwn_in": [
+            "fallback",
+            "pretext",
+            "text"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "url": "https://webhook.site/99138a9d-13b3-43e6-b74a-650d18511cf7",
+    "created_at": "2026-12-13 01:40:18",
+    "content_type": [
+      "application/json"
+    ],
+    "content": {
+      "channel": "#alerts-test",
+      "username": "Alertmanager",
+      "attachments": [
+        {
+          "title": "[FIRING] DeliveryTestWarning",
+          "title_link": "http://20d5bcf52422:9093/#/alerts?receiver=slack",
+          "text": "Warning delivery test\\nWarning alert from tests/alert-delivery/run.sh",
+          "fallback": "[FIRING:1] DeliveryTestWarning warning (lab delivery-test) | http://20d5bcf52422:9093/#/alerts?receiver=slack",
+          "callback_id": "",
+          "footer": "",
+          "color": "danger",
+          "mrkdwn_in": [
+            "fallback",
+            "pretext",
+            "text"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "url": "https://webhook.site/99138a9d-13b3-43e6-b74a-650d18511cf7",
+    "created_at": "2026-12-13 01:40:17",
+    "content_type": [
+      "application/json"
+    ],
+    "content": {
+      "channel": "#alerts-test",
+      "username": "Alertmanager",
+      "attachments": [
+        {
+          "title": "[FIRING] DeliveryTestWarning",
+          "title_link": "http://20d5bcf52422:9093/#/alerts?receiver=slack",
+          "text": "Warning delivery test\\nWarning alert from tests/alert-delivery/run.sh",
+          "fallback": "[FIRING:1] DeliveryTestWarning warning (lab delivery-test) | http://20d5bcf52422:9093/#/alerts?receiver=slack",
+          "callback_id": "",
+          "footer": "",
+          "color": "danger",
+          "mrkdwn_in": [
+            "fallback",
+            "pretext",
+            "text"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "url": "https://webhook.site/99138a9d-13b3-43e6-b74a-650d18511cf7",
+    "created_at": "2026-12-13 01:40:16",
+    "content_type": [
+      "application/json"
+    ],
+    "content": {
+      "channel": "#alerts-test",
+      "username": "Alertmanager",
+      "attachments": [
+        {
+          "title": "[FIRING] DeliveryTestWarning",
+          "title_link": "http://20d5bcf52422:9093/#/alerts?receiver=slack",
+          "text": "Warning delivery test\\nWarning alert from tests/alert-delivery/run.sh",
+          "fallback": "[FIRING:1] DeliveryTestWarning warning (lab delivery-test) | http://20d5bcf52422:9093/#/alerts?receiver=slack",
+          "callback_id": "",
+          "footer": "",
+          "color": "danger",
+          "mrkdwn_in": [
+            "fallback",
+            "pretext",
+            "text"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "url": "https://webhook.site/99138a9d-13b3-43e6-b74a-650d18511cf7",
+    "created_at": "2026-12-13 01:40:16",
+    "content_type": [
+      "application/json"
+    ],
+    "content": {
+      "channel": "#alerts-test",
+      "username": "Alertmanager",
+      "attachments": [
+        {
+          "title": "[FIRING] DeliveryTestWarning",
+          "title_link": "http://20d5bcf52422:9093/#/alerts?receiver=slack",
+          "text": "Warning delivery test\\nWarning alert from tests/alert-delivery/run.sh",
+          "fallback": "[FIRING:1] DeliveryTestWarning warning (lab delivery-test) | http://20d5bcf52422:9093/#/alerts?receiver=slack",
+          "callback_id": "",
+          "footer": "",
+          "color": "danger",
+          "mrkdwn_in": [
+            "fallback",
+            "pretext",
+            "text"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "method": "POST",
+    "url": "https://webhook.site/99138a9d-13b3-43e6-b74a-650d18511cf7",
+    "created_at": "2026-12-13 01:40:16",
+    "content_type": [
+      "application/json"
+    ],
+    "content": {
+      "receiver": "default",
+      "status": "firing",
+      "alerts": [
+        {
+          "status": "firing",
+          "labels": {
+            "alertname": "DeliveryTestInfo",
+            "instance": "lab",
+            "job": "delivery-test",
+            "severity": "info"
+          },
+          "annotations": {
+            "description": "Info alert from tests/alert-delivery/run.sh",
+            "summary": "Info delivery test"
+          },
+          "startsAt": "2026-12-13T01:40:05Z",
+          "endsAt": "0001-01-01T00:00:00Z",
+          "generatorURL": "",
+          "fingerprint": "430f28baebde0c35"
+        }
+      ],
+      "groupLabels": {
+        "alertname": "DeliveryTestInfo",
+        "severity": "info"
+      },
+      "commonLabels": {
+        "alertname": "DeliveryTestInfo",
+        "instance": "lab",
+        "job": "delivery-test",
+        "severity": "info"
+      },
+      "commonAnnotations": {
+        "description": "Info alert from tests/alert-delivery/run.sh",
+        "summary": "Info delivery test"
+      },
+      "externalURL": "http://20d5bcf52422:9093",
+      "version": "4",
+      "groupKey": "{}:{alertname=\"DeliveryTestInfo\", severity=\"info\"}",
+      "truncatedAlerts": 0
+    }
+  }
+]

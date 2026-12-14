@@ -1,0 +1,18 @@
+          task_name           |  status   |               user_id                
+------------------------------+-----------+--------------------------------------
+ pitr-marker-20261214T135834Z | scheduled | 65bbd08a-933b-4c41-a313-ab1a385eb913
+(1 row)
+
+in_recovery=false tasks=1
+--- result file
+{
+  "timestamp": "2026-12-14T13:59:05.720041+00:00",
+  "latest_backup": "base_000000010000000000000005",
+  "target_time": "end-of-wal",
+  "restore_seconds": 7,
+  "task_rows": 1,
+  "public_tables": 13,
+  "status": "promoted"
+}
+--- cleanup
+restore container and volume removed

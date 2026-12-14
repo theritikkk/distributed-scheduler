@@ -1,0 +1,50 @@
+==> az-loss-node3
+    started: 2026-12-12T09:43:34Z
+    log:     /Users/ritikraj/Documents/GitHub/distributed-scheduler/deploy/ha-lab/drills/results/az-loss-node3-20261212T094334Z.log
+    target:   node3 (172.31.31.226)
+    observer: node1
+    survivor: node2
+==> checking the pre-drill steady state
+    node1 /ready is healthy
+    node2 /ready is healthy
+    node3 /ready is healthy
+    RabbitMQ running nodes: 3
+==> stopping every container on node3
+d8b2f0820b52
+5666680c77d3
+d9b493b5ff72
+c79fe7374565
+cfe294dcde9d
+3697bdf36072
+508db7e269f7
+37d2a397eadf
+31fdf52f1125
+dd276b07af50
+2152f1902f0a
+a3b34f519d83
+c3f100479567
+0a85e3ba8254
+f403d6c5815a
+4ca44ace9e1b
+3fe1795d3ad7
+faca6612010c
+stopped==> waiting for PostgreSQL writes through the surviving HAProxy
+    PostgreSQL write RTO: 17s
+==> waiting for the surviving TLS endpoints
+    node1 /ready is healthy
+    node2 /ready is healthy
+==> waiting for a two-node RabbitMQ quorum
+    RabbitMQ running nodes: 2
+==> restarting node3
+started==> waiting for the restarted node to rejoin
+==> verifying three RabbitMQ nodes and three HTTPS endpoints
+
+AZ loss drill measured:
+  lost node:            node3 (172.31.31.226)
+  PostgreSQL write RTO: 17s
+  API readiness RTO:    20s
+  RabbitMQ quorum RTO:  24s
+  node rejoin:          47s
+  after rejoin:         3 RabbitMQ nodes, 3 healthy HTTPS endpoints
+
+AZ loss drill passed.

@@ -10,7 +10,11 @@ erDiagram
     TASKS ||--o{ OUTBOX : emits
     TASKS ||--o{ SCHEDULED_EVENTS : timers
     USERS ||--o{ IDEMPOTENCY_KEYS : scopes
+    USERS ||--o| TENANT_QUOTAS : quota
     WORKERS }o..o{ TASK_EXECUTIONS : claims
+    TASK_EXECUTIONS ||--o{ TASK_EXECUTION_ARCHIVE : archives
+    TASK_EXECUTIONS ||--o{ TASK_EXECUTION_ATTEMPTS_ARCHIVE : archives
+    OUTBOX ||--o{ OUTBOX_ARCHIVE : archives
 
     USERS {
         uuid id PK
@@ -63,6 +67,7 @@ erDiagram
         text destination
         text dedupe_key UK
         jsonb payload
+        jsonb headers
         text status
         timestamptz available_at
     }
@@ -80,7 +85,33 @@ erDiagram
         text status
         timestamptz last_heartbeat
     }
+    TENANT_QUOTAS {
+        uuid user_id PK
+        numeric weight
+        int tasks_per_min
+        int burst
+        boolean enabled
+    }
+    TASK_EXECUTION_ARCHIVE {
+        uuid id PK
+        text status
+        timestamptz archived_at
+    }
+    TASK_EXECUTION_ATTEMPTS_ARCHIVE {
+        uuid id PK
+        uuid execution_id
+        timestamptz archived_at
+    }
+    OUTBOX_ARCHIVE {
+        bigint id PK
+        text status
+        timestamptz archived_at
+    }
 ```
+
+The `tenant_quotas`, `scheduled_events.headers`, and archive tables are the Phase 7
+additions; the archive tables hold only terminal rows copied by the bounded archive
+job (see [09](09-cache-quotas-tracing-archival.md)).
 
 The outbox and timer tables are polymorphic; their `aggregate_id` is not a
 foreign key so they can represent task or execution events. The unique indexes
@@ -166,35 +197,46 @@ statement tracking with `max_prepared_statements`.
 One pooler runs per node, so the primary sees at most
 `3 × max_db_connections` server connections if every node saturates.
 
-## PITR design
+## PITR
 
-### Production target
+### Deployed lab design
 
 ```mermaid
 flowchart LR
-    PG[(Patroni primary)] -->|archive_command / WAL-G| S3[(Encrypted S3<br/>WAL + base backups)]
-    PG -->|nightly pgBackRest| S3
-    S3 -->|restore base + replay WAL| NEW[Replacement PostgreSQL]
-    NEW -->|promote| HP[HAProxy / Patroni]
+    PG[(Patroni primary)] -->|archive_command / WAL-G| S3[(Versioned, encrypted S3<br/>WAL + base backups)]
+    PG -->|6-hour base backup| S3
+    S3 -->|restore base + replay WAL| NEW[Separate restore volume]
+    NEW -->|promote| HP[Validation psql / cutover]
 ```
 
-- Use **pgBackRest** or **WAL-G** with an encrypted S3 bucket, versioning, and a
-  lifecycle policy.
-- `archive_mode=on`, `archive_command` (or `archive-async`), and
-  `archive_timeout` on every Patroni member.
-- Full/differential base backups on a schedule; continuous WAL archiving.
-- Retain enough WAL to cover the longest acceptable restore window.
-- Restore into a new data directory or instance, replay to the target time,
-  promote, then repoint HAProxy/Patroni.
-- `pg_rewind` (Patroni `use_pg_rewind: true`) lets a demoted primary rejoin.
+The lab now deploys this path:
+
+- Terraform creates a dedicated S3 bucket with public access blocked, AES256 default
+  encryption, versioning, and lifecycle expiration/noncurrent-version cleanup, plus an
+  instance-role policy that only reads/writes that bucket.
+- WAL-G v3.0.10 is mounted into the Patroni container and configured with
+  `WALG_S3_PREFIX`.
+- Patroni sets `archive_mode=on`, `archive_command='wal-g wal-push %p'`,
+  `archive_timeout=60`, and `restore_command='wal-g wal-fetch %f %p'`.
+- A systemd timer on every node runs `scheduler-wal-g-backup` every six hours. Only the
+  current Patroni primary takes a base backup, then applies
+  `wal-g delete retain FULL 7`.
+- The job writes `scheduler_pitr_*` and `scheduler_wal_archive_*` textfile metrics for
+  node-exporter. A second timer, `scheduler-wal-g-metrics.timer`, refreshes those metrics
+  every two minutes without taking a backup, so the backup-age and WAL-stall alerts are
+  evaluated against fresh values. Prometheus alerts on failed/stale backups and stalled
+  WAL archiving.
+- `deploy/ha-lab/drills/pitr-restore.sh` restores into a separate volume and measures
+  time-to-queryable; the live cluster is untouched.
 
 **RPO / RTO:** with a synchronous standby, primary-loss RPO is 0. PITR RPO is
 bounded by the last archived WAL segment plus `archive_timeout`; RTO is the base
-restore plus WAL replay plus promotion. Record both in the incident checklist.
+restore plus WAL replay plus promotion. Record both in the incident checklist. The
+S3/WAL-G restore has not yet been measured in AWS from this tree.
 
 ### Local drill
 
-The current lab template does not configure `archive_mode`; the drill uses a
+`tests/pitr/` remains a deterministic harness that does not depend on AWS. It uses a
 disposable PostgreSQL 16 primary with:
 
 ```conf
@@ -223,8 +265,13 @@ post-target batch was absent. See
 
 - `pg_stat_archiver.last_archived_wal` is advancing.
 - No `last_failed_wal` younger than the last success.
-- Base-backup age is within the policy.
-- A restore drill has run in the last quarter.
+- `scheduler_wal_archive_last_archived_age_seconds` is below the 15-minute
+  `WALArchiveStalled` threshold.
+- `scheduler_pitr_last_success_timestamp_seconds` is within 36 hours, and
+  `scheduler_pitr_last_attempt_success` is 1.
+- `PitrBackupFailing`, `PitrBackupNeverSucceeded`, `PitrBackupStale`,
+  `WALArchiveStalled`, and `WALArchiveFailures` are all clear.
+- A restore drill (`deploy/ha-lab/drills/pitr-restore.sh`) has run in the last quarter.
 - The restore target is recorded in UTC before the incident.
 
 ## PostgreSQL is authoritative

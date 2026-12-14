@@ -1,0 +1,78 @@
+=== node1
+--- data plane
+NAME                                       STATUS
+scheduler-ha-data-etcd-1                   Up 2 hours (healthy)
+scheduler-ha-data-haproxy-1                Up 2 hours
+scheduler-ha-data-nginx-1                  Up 2 hours
+scheduler-ha-data-nginx-exporter-1         Up 2 hours
+scheduler-ha-data-node-exporter-1          Up 2 hours
+scheduler-ha-data-patroni-1                Up About an hour
+scheduler-ha-data-pgbouncer-1              Up 2 hours (healthy)
+scheduler-ha-data-pgbouncer-exporter-1     Up 2 hours
+scheduler-ha-data-rabbitmq-1               Up 2 hours (healthy)
+scheduler-ha-data-rabbitmq-exporter-1      Up 2 hours (healthy)
+scheduler-ha-data-redis-1                  Up About an hour
+scheduler-ha-data-redis-exporter-1         Up 2 hours
+scheduler-ha-data-redis-sentinel-1         Up 2 hours
+scheduler-ha-data-redis-sentinel-proxy-1   Up 2 hours
+--- app + monitoring
+NAME                              STATUS
+scheduler-ha-app-alertmanager-1   Up 12 minutes (healthy)
+scheduler-ha-app-api-gateway-1    Up 2 hours
+scheduler-ha-app-coordinator-1    Up 2 hours
+scheduler-ha-app-grafana-1        Up 2 hours
+scheduler-ha-app-loki-1           Up 2 hours
+scheduler-ha-app-prometheus-1     Up 2 hours
+scheduler-ha-app-promtail-1       Up 2 hours
+worker-1                          Up 2 hours
+worker-2                          Up 2 hours
+worker-3                          Up 2 hours
+
+=== node2
+--- data plane
+NAME                                       STATUS
+scheduler-ha-data-etcd-1                   Up 2 hours (healthy)
+scheduler-ha-data-haproxy-1                Up 2 hours
+scheduler-ha-data-nginx-1                  Up 2 hours
+scheduler-ha-data-nginx-exporter-1         Up 2 hours
+scheduler-ha-data-node-exporter-1          Up 2 hours
+scheduler-ha-data-patroni-1                Up About an hour
+scheduler-ha-data-pgbouncer-1              Up 2 hours (healthy)
+scheduler-ha-data-pgbouncer-exporter-1     Up 2 hours
+scheduler-ha-data-rabbitmq-1               Up 2 hours (healthy)
+scheduler-ha-data-redis-1                  Up 2 hours
+scheduler-ha-data-redis-exporter-1         Up 2 hours
+scheduler-ha-data-redis-sentinel-1         Up 2 hours
+scheduler-ha-data-redis-sentinel-proxy-1   Up 2 hours
+--- app + monitoring
+NAME                             STATUS
+scheduler-ha-app-api-gateway-1   Up 2 hours
+scheduler-ha-app-coordinator-1   Up 2 hours
+worker-1                         Up 2 hours
+worker-2                         Up 2 hours
+worker-3                         Up 2 hours
+
+=== node3
+--- data plane
+NAME                                       STATUS
+scheduler-ha-data-etcd-1                   Up 18 minutes (healthy)
+scheduler-ha-data-haproxy-1                Up 18 minutes
+scheduler-ha-data-nginx-1                  Up 18 minutes
+scheduler-ha-data-nginx-exporter-1         Up 18 minutes
+scheduler-ha-data-node-exporter-1          Up 18 minutes
+scheduler-ha-data-patroni-1                Up 18 minutes
+scheduler-ha-data-pgbouncer-1              Up 18 minutes (healthy)
+scheduler-ha-data-pgbouncer-exporter-1     Up 17 minutes
+scheduler-ha-data-rabbitmq-1               Up 18 minutes (healthy)
+scheduler-ha-data-redis-1                  Up 18 minutes
+scheduler-ha-data-redis-exporter-1         Up 18 minutes
+scheduler-ha-data-redis-sentinel-1         Up 18 minutes
+scheduler-ha-data-redis-sentinel-proxy-1   Up 18 minutes
+--- app + monitoring
+NAME                             STATUS
+scheduler-ha-app-api-gateway-1   Up 17 minutes
+scheduler-ha-app-coordinator-1   Up 17 minutes
+worker-1                         Up 17 minutes
+worker-2                         Up 17 minutes
+worker-3                         Up 17 minutes
+

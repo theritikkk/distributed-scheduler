@@ -1,0 +1,13 @@
+[Unit]
+Description=WAL-G PostgreSQL base backup (Patroni primary only)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/scheduler-wal-g-backup
+User=root
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=2h

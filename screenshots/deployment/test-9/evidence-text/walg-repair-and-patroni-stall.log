@@ -1,0 +1,26 @@
+== installing WAL-G on node1 (172.31.34.1)
+/home/ec2-user/app/runtime/wal-g.new: OK
+wal-g version devel	devel	devel	PostgreSQL
+wal-g version devel	devel	devel	PostgreSQL== installing WAL-G on node2 (172.31.1.7)
+/home/ec2-user/app/runtime/wal-g.new: OK
+wal-g version devel	devel	devel	PostgreSQL
+wal-g version devel	devel	devel	PostgreSQL== installing WAL-G on node3 (172.31.25.67)
+/home/ec2-user/app/runtime/wal-g.new: OK
+wal-g version devel	devel	devel	PostgreSQL
+wal-g version devel	devel	devel	PostgreSQL== waiting for a healthy Patroni leader and replica
+{"members": [{"name": "node1", "role": "replica", "state": "in archive recovery", "api_url": "http://172.31.34.1:8008/patroni", "host": "172.31.34.1", "port": 5432, "timeline": 1, "lag": 5894456}, {"name": "node2", "role": "replica", "state": "starting", "api_url": "http://172.31.1.7:8008/patroni", "host": "172.31.1.7", "port": 5432, "lag": "unknown"}, {"name": "node3", "role": "replica", "state": "starting", "api_url": "http://172.31.25.67:8008/patroni", "host": "172.31.25.67", "port": 5432, "lag": "unknown"}], "scope": "scheduler"}== taking a base backup on every node (only the primary acts)
+-- node1
+SSM command failed on node1 (Failed): WAL-G base backup node1
+○ scheduler-wal-g-backup.service - WAL-G PostgreSQL base backup (Patroni primary only)
+     Loaded: loaded (/etc/systemd/system/scheduler-wal-g-backup.service; static)
+     Active: inactive (dead) since Sun 2026-12-13 01:54:45 UTC; 13ms ago
+TriggeredBy: ● scheduler-wal-g-backup.timer
+    Process: 76518 ExecStart=/usr/local/bin/scheduler-wal-g-backup (code=exited, status=0/SUCCESS)
+   Main PID: 76518 (code=exited, status=0/SUCCESS)
+        CPU: 113ms
+
+Dec 13 01:54:45 ip-172-31-34-1.ap-south-1.compute.internal systemd[1]: Starting scheduler-wal-g-backup.service - WAL-G PostgreSQL base backup (Patroni primary only)...
+Dec 13 01:54:45 ip-172-31-34-1.ap-south-1.compute.internal scheduler-wal-g-backup[76518]: not the Patroni primary; skipping base backup
+Dec 13 01:54:45 ip-172-31-34-1.ap-south-1.compute.internal systemd[1]: scheduler-wal-g-backup.service: Deactivated successfully.
+Dec 13 01:54:45 ip-172-31-34-1.ap-south-1.compute.internal systemd[1]: Finished scheduler-wal-g-backup.service - WAL-G PostgreSQL base backup (Patroni primary only).
+failed to run commands: exit status 3

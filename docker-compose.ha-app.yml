@@ -86,7 +86,7 @@ services:
     <<: *app-host
 
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v2.55.1
     restart: unless-stopped
     profiles: ["monitoring"]
     ports:
@@ -102,13 +102,27 @@ services:
       - "--web.enable-lifecycle"
 
   alertmanager:
-    image: prom/alertmanager:latest
+    image: prom/alertmanager:v0.27.0
     restart: unless-stopped
     profiles: ["monitoring"]
     ports:
       - "9093:9093"
+    environment:
+      PAGERDUTY_ROUTING_KEY: ${PAGERDUTY_ROUTING_KEY:-disabled}
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-http://127.0.0.1:9099/slack}
+      SLACK_CHANNEL: ${SLACK_CHANNEL:-#alerts}
+      ALERTMANAGER_DEFAULT_WEBHOOK: ${ALERTMANAGER_DEFAULT_WEBHOOK:-http://127.0.0.1:9099/alerts}
     volumes:
-      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml.tmpl:ro
+      - ./monitoring/alertmanager/entrypoint.sh:/entrypoint.sh:ro
+    entrypoint: ["/bin/sh", "/entrypoint.sh"]
+    command:
+      - "--config.file=/tmp/alertmanager.yml"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9093/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
 
   loki:
     image: grafana/loki:2.9.0

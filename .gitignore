@@ -1,6 +1,10 @@
 node_modules/
 dist/
 *.log
+# Curated evidence logs under screenshots/ are published deliberately; live
+# operator-side drill results stay ignored below.
+!screenshots/deployment/**/evidence-text/*.log
+!screenshots/deployment/**/evidence-text/**/*.log
 .env
 .env.local
 *.pb.go
@@ -23,3 +27,8 @@ tests/production-test.js
 *.tfstate.backup
 *.tfplan
 *.tfvars
+# Operator-side static WAL-G binary downloaded for the deploy bundle.
+deploy/ha-lab/runtime/
+# Live drill logs contain instance IDs and private IPs. Publish evidence
+# deliberately instead of committing every run.
+deploy/ha-lab/drills/results/

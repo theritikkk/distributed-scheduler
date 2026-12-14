@@ -1,0 +1,23 @@
+OK    region: ap-south-1
+
+==> caller identity
+OK    caller: arn:aws:sts::845724369720:assumed-role/scheduler-ha-deployer/botocore-session-1797067207
+OK    account: 845724369720
+OK    the caller is using an assumed role
+OK    AWS profile: scheduler-ha
+
+==> Terraform state
+OK    terraform validate
+OK    lab is deployed; backup bucket: scheduler-ha-lab-pitr-00b76fd6
+
+==> read-only permission probes
+OK    ec2:DescribeInstances
+OK    ssm:DescribeInstanceInformation
+OK    s3:HeadBucket scheduler-ha-lab-pitr-00b76fd6
+
+==> repository credential hygiene
+OK    deploy/ha-lab/.env is not tracked
+OK    no AWS access key pattern in tracked files
+OK    no aws_secret_access_key assignment in tracked files
+
+Preflight passed: 0 errors, 0 warning(s).

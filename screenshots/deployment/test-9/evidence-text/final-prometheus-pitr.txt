@@ -1,0 +1,24 @@
+## scheduler_pitr_is_primary
+{'__name__': 'scheduler_pitr_is_primary', 'exported_topology': 'ha', 'instance': '172.31.34.1:9100', 'job': 'node', 'node': 'node1', 'topology': 'ha'} 1
+{'__name__': 'scheduler_pitr_is_primary', 'exported_topology': 'ha', 'instance': '172.31.1.7:9100', 'job': 'node', 'node': 'node2', 'topology': 'ha'} 0
+{'__name__': 'scheduler_pitr_is_primary', 'exported_topology': 'ha', 'instance': '172.31.25.67:9100', 'job': 'node', 'node': 'node3', 'topology': 'ha'} 0
+## scheduler_pitr_last_attempt_success
+{'__name__': 'scheduler_pitr_last_attempt_success', 'exported_topology': 'ha', 'instance': '172.31.34.1:9100', 'job': 'node', 'node': 'node1', 'topology': 'ha'} 1
+{'__name__': 'scheduler_pitr_last_attempt_success', 'exported_topology': 'ha', 'instance': '172.31.1.7:9100', 'job': 'node', 'node': 'node2', 'topology': 'ha'} 0
+{'__name__': 'scheduler_pitr_last_attempt_success', 'exported_topology': 'ha', 'instance': '172.31.25.67:9100', 'job': 'node', 'node': 'node3', 'topology': 'ha'} 1
+## scheduler_pitr_last_success_timestamp_seconds
+{'__name__': 'scheduler_pitr_last_success_timestamp_seconds', 'exported_topology': 'ha', 'instance': '172.31.34.1:9100', 'job': 'node', 'node': 'node1', 'topology': 'ha'} 1797256599
+{'__name__': 'scheduler_pitr_last_success_timestamp_seconds', 'exported_topology': 'ha', 'instance': '172.31.1.7:9100', 'job': 'node', 'node': 'node2', 'topology': 'ha'} 0
+{'__name__': 'scheduler_pitr_last_success_timestamp_seconds', 'exported_topology': 'ha', 'instance': '172.31.25.67:9100', 'job': 'node', 'node': 'node3', 'topology': 'ha'} 0
+## scheduler_wal_archive_failed_total
+{'__name__': 'scheduler_wal_archive_failed_total', 'exported_topology': 'ha', 'instance': '172.31.34.1:9100', 'job': 'node', 'node': 'node1', 'topology': 'ha'} 0
+{'__name__': 'scheduler_wal_archive_failed_total', 'exported_topology': 'ha', 'instance': '172.31.1.7:9100', 'job': 'node', 'node': 'node2', 'topology': 'ha'} 0
+{'__name__': 'scheduler_wal_archive_failed_total', 'exported_topology': 'ha', 'instance': '172.31.25.67:9100', 'job': 'node', 'node': 'node3', 'topology': 'ha'} 0
+## scheduler_wal_archive_last_archived_age_seconds
+{'__name__': 'scheduler_wal_archive_last_archived_age_seconds', 'exported_topology': 'ha', 'instance': '172.31.34.1:9100', 'job': 'node', 'node': 'node1', 'topology': 'ha'} 11
+{'__name__': 'scheduler_wal_archive_last_archived_age_seconds', 'exported_topology': 'ha', 'instance': '172.31.1.7:9100', 'job': 'node', 'node': 'node2', 'topology': 'ha'} -1
+{'__name__': 'scheduler_wal_archive_last_archived_age_seconds', 'exported_topology': 'ha', 'instance': '172.31.25.67:9100', 'job': 'node', 'node': 'node3', 'topology': 'ha'} -1
+## count(up == 1)
+{} 35
+## count(up)
+{} 35

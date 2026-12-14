@@ -1,0 +1,232 @@
+==> reading Terraform outputs
+==> staging working tree
+==> generating deployment .env
+==> generating Prometheus file_sd targets
+==> creating bundle
+==> uploading bundle to s3://scheduler-ha-lab-artifacts-bc39e827/ha-deploy/20261111T095631Z-78387.tgz
+==> waiting for EC2 status checks
+==> waiting for SSM on node1 (i-04edb2bde1c4c2371)
+==> waiting for SSM on node2 (i-0971d5c38b4cff21e)
+==> waiting for SSM on node3 (i-0768416dc03bcd66d)
+==> preparing all nodes (download, render, start data services)
+node1: 897cad42-840c-42b1-a861-72da247cb7f2
+node2: 4046ad02-5c73-48b3-ba4a-718f5cc3ceea
+node3: 6401d5b7-339c-4aa0-9646-1885b5d8a244
+/usr/bin/docker
+Docker Compose version v5.7.1
+github.com/docker/buildx v0.38.2 3c4cbd35852fc1a476923627a780a7836c28b654
+NAME                                       IMAGE                                           COMMAND                  SERVICE                CREATED          STATUS                    PORTS
+scheduler-ha-data-etcd-1                   quay.io/coreos/etcd:v3.5.15                     "/usr/local/bin/etcd"    etcd                   17 seconds ago   Up 11 seconds (healthy)   
+scheduler-ha-data-haproxy-1                haproxy:2.9-alpine                              "docker-entrypoint.s…"   haproxy                12 seconds ago   Up 10 seconds             
+scheduler-ha-data-patroni-1                ongres/patroni:v4.0.4-pg16.6-build-6.39         "patroni /etc/patron…"   patroni                12 seconds ago   Up 11 seconds             
+scheduler-ha-data-pgbouncer-1              edoburu/pgbouncer:latest                        "/entrypoint.sh /usr…"   pgbouncer              12 seconds ago   Up 10 seconds (healthy)   
+scheduler-ha-data-pgbouncer-exporter-1     prometheuscommunity/pgbouncer-exporter:latest   "/bin/pgbouncer_expo…"   pgbouncer-exporter     12 seconds ago   Up Less than a second     
+scheduler-ha-data-rabbitmq-1               rabbitmq:3.13-management-alpine                 "docker-entrypoint.s…"   rabbitmq               17 seconds ago   Up 11 seconds (healthy)   
+scheduler-ha-data-redis-1                  redis:7-alpine                                  "docker-entrypoint.s…"   redis                  17 seconds ago   Up 11 seconds             
+scheduler-ha-data-redis-exporter-1         oliver006/redis_exporter:latest                 "/redis_exporter"        redis-exporter         12 seconds ago   Up 11 seconds             
+scheduler-ha-data-redis-sentinel-1         redis:7-alpine                                  "docker-entrypoint.s…"   redis-sentinel         17 seconds ago   Up 11 seconds             
+scheduler-ha-data-redis-sentinel-proxy-1   flant/redis-sentinel-proxy:latest               "/usr/local/bin/redi…"   redis-sentinel-proxy   12 seconds ago   Up 10 seconds             
+
+/usr/bin/docker
+Docker Compose version v5.7.1
+github.com/docker/buildx v0.38.2 3c4cbd35852fc1a476923627a780a7836c28b654
+NAME                                       IMAGE                                           COMMAND                  SERVICE                CREATED          STATUS                    PORTS
+scheduler-ha-data-etcd-1                   quay.io/coreos/etcd:v3.5.15                     "/usr/local/bin/etcd"    etcd                   17 seconds ago   Up 11 seconds (healthy)   
+scheduler-ha-data-haproxy-1                haproxy:2.9-alpine                              "docker-entrypoint.s…"   haproxy                12 seconds ago   Up 11 seconds             
+scheduler-ha-data-patroni-1                ongres/patroni:v4.0.4-pg16.6-build-6.39         "patroni /etc/patron…"   patroni                12 seconds ago   Up 11 seconds             
+scheduler-ha-data-pgbouncer-1              edoburu/pgbouncer:latest                        "/entrypoint.sh /usr…"   pgbouncer              12 seconds ago   Up 10 seconds (healthy)   
+scheduler-ha-data-pgbouncer-exporter-1     prometheuscommunity/pgbouncer-exporter:latest   "/bin/pgbouncer_expo…"   pgbouncer-exporter     12 seconds ago   Up Less than a second     
+scheduler-ha-data-rabbitmq-1               rabbitmq:3.13-management-alpine                 "docker-entrypoint.s…"   rabbitmq               17 seconds ago   Up 11 seconds (healthy)   
+scheduler-ha-data-redis-1                  redis:7-alpine                                  "docker-entrypoint.s…"   redis                  17 seconds ago   Up 11 seconds             
+scheduler-ha-data-redis-exporter-1         oliver006/redis_exporter:latest                 "/redis_exporter"        redis-exporter         12 seconds ago   Up 10 seconds             
+scheduler-ha-data-redis-sentinel-1         redis:7-alpine                                  "docker-entrypoint.s…"   redis-sentinel         17 seconds ago   Up 11 seconds             
+scheduler-ha-data-redis-sentinel-proxy-1   flant/redis-sentinel-proxy:latest               "/usr/local/bin/redi…"   redis-sentinel-proxy   12 seconds ago   Up 10 seconds             
+
+/usr/bin/docker
+Docker Compose version v5.7.1
+github.com/docker/buildx v0.38.2 3c4cbd35852fc1a476923627a780a7836c28b654
+NAME                                       IMAGE                                           COMMAND                  SERVICE                CREATED          STATUS                    PORTS
+scheduler-ha-data-etcd-1                   quay.io/coreos/etcd:v3.5.15                     "/usr/local/bin/etcd"    etcd                   16 seconds ago   Up 11 seconds (healthy)   
+scheduler-ha-data-haproxy-1                haproxy:2.9-alpine                              "docker-entrypoint.s…"   haproxy                12 seconds ago   Up 10 seconds             
+scheduler-ha-data-patroni-1                ongres/patroni:v4.0.4-pg16.6-build-6.39         "patroni /etc/patron…"   patroni                12 seconds ago   Up 11 seconds             
+scheduler-ha-data-pgbouncer-1              edoburu/pgbouncer:latest                        "/entrypoint.sh /usr…"   pgbouncer              12 seconds ago   Up 10 seconds (healthy)   
+scheduler-ha-data-pgbouncer-exporter-1     prometheuscommunity/pgbouncer-exporter:latest   "/bin/pgbouncer_expo…"   pgbouncer-exporter     12 seconds ago   Up Less than a second     
+scheduler-ha-data-rabbitmq-1               rabbitmq:3.13-management-alpine                 "docker-entrypoint.s…"   rabbitmq               16 seconds ago   Up 11 seconds (healthy)   
+scheduler-ha-data-redis-1                  redis:7-alpine                                  "docker-entrypoint.s…"   redis                  16 seconds ago   Up 11 seconds             
+scheduler-ha-data-redis-exporter-1         oliver006/redis_exporter:latest                 "/redis_exporter"        redis-exporter         12 seconds ago   Up 11 seconds             
+scheduler-ha-data-redis-sentinel-1         redis:7-alpine                                  "docker-entrypoint.s…"   redis-sentinel         16 seconds ago   Up 11 seconds             
+scheduler-ha-data-redis-sentinel-proxy-1   flant/redis-sentinel-proxy:latest               "/usr/local/bin/redi…"   redis-sentinel-proxy   12 seconds ago   Up 11 seconds             
+
+==> waiting for RabbitMQ on node1
+
+==> joining RabbitMQ nodes to the cluster
+node2 stop: e6c22ccf-9f25-4f11-8520-05a7efe722b0
+Stopping rabbit application on node rabbit@node2 ...
+
+node2 reset: 71b17607-35dd-429c-9451-799abe299430
+Resetting node rabbit@node2 ...
+
+node2 join: 1a90dd58-508a-4041-9e98-419f91fd615d
+Clustering node rabbit@node2 with rabbit@node1
+
+node2 start: 084def93-e956-46b9-9558-fbe374b9130c
+Starting node rabbit@node2 ...
+
+node3 stop: 68a732c3-6292-432b-beae-daced0e7da22
+Stopping rabbit application on node rabbit@node3 ...
+
+node3 reset: ed6fd158-41c9-4a3a-aa81-6872ffa76991
+Resetting node rabbit@node3 ...
+
+node3 join: 6b923178-6642-4746-9608-c8151677199b
+Clustering node rabbit@node3 with rabbit@node1
+
+node3 start: 0814d9fd-c1ca-44b9-aac2-9a6cabd95f9c
+Starting node rabbit@node3 ...
+
+==> waiting for three-node RabbitMQ cluster
+{"alarms":[],"listeners":{"rabbit@node1":[{"node":"rabbit@node1","port":15672,"protocol":"http","interface":"[::]","purpose":"HTTP API"},{"node":"rabbit@node1","port":15692,"protocol":"http/prometheus","interface":"[::]","purpose":"Prometheus exporter API over HTTP"},{"node":"rabbit@node1","port":25672,"protocol":"clustering","interface":"[::]","purpose":"inter-node and CLI tool communication"},{"node":"rabbit@node1","port":5672,"protocol":"amqp","interface":"[::]","purpose":"AMQP 0-9-1 and AMQP 1.0"}],"rabbit@node2":[{"node":"rabbit@node2","port":15672,"protocol":"http","interface":"[::]","purpose":"HTTP API"},{"node":"rabbit@node2","port":15692,"protocol":"http/prometheus","interface":"[::]","purpose":"Prometheus exporter API over HTTP"},{"node":"rabbit@node2","port":25672,"protocol":"clustering","interface":"[::]","purpose":"inter-node and CLI tool communication"},{"node":"rabbit@node2","port":5672,"protocol":"amqp","interface":"[::]","purpose":"AMQP 0-9-1 and AMQP 1.0"}],"rabbit@node3":[{"node":"rabbit@node3","port":15672,"protocol":"http","interface":"[::]","purpose":"HTTP API"},{"node":"rabbit@node3","port":15692,"protocol":"http/prometheus","interface":"[::]","purpose":"Prometheus exporter API over HTTP"},{"node":"rabbit@node3","port":25672,"protocol":"clustering","interface":"[::]","purpose":"inter-node and CLI tool communication"},{"node":"rabbit@node3","port":5672,"protocol":"amqp","interface":"[::]","purpose":"AMQP 0-9-1 and AMQP 1.0"}]},"cpu_cores":{"rabbit@node1":2,"rabbit@node2":2,"rabbit@node3":2},"cluster_name":"rabbit@node1","disk_nodes":["rabbit@node1","rabbit@node2","rabbit@node3"],"ram_nodes":[],"running_nodes":["rabbit@node3","rabbit@node2","rabbit@node1"],"versions":{"rabbit@node1":{"erlang_version":"26.2.5.16","rabbitmq_name":"RabbitMQ","rabbitmq_version":"3.13.7"},"rabbit@node2":{"erlang_version":"26.2.5.16","rabbitmq_name":"RabbitMQ","rabbitmq_version":"3.13.7"},"rabbit@node3":{"erlang_version":"26.2.5.16","rabbitmq_name":"RabbitMQ","rabbitmq_version":"3.13.7"}},"partitions":{},"maintenance_status":{"rabbit@node1":"not under maintenance","rabbit@node2":"not under maintenance","rabbit@node3":"not under maintenance"},"feature_flags":[{"name":"classic_mirrored_queue_version","state":"enabled","desc":"Support setting version for classic mirrored queues","provided_by":"rabbit","doc_url":"","stability":"required"},{"name":"classic_queue_type_delivery_support","state":"enabled","desc":"Bug fix for classic queue deliveries using mixed versions","provided_by":"rabbit","doc_url":"https://github.com/rabbitmq/rabbitmq-server/issues/5931","stability":"required"},{"name":"detailed_queues_endpoint","state":"enabled","desc":"Add a detailed queues HTTP API endpoint. Reduce number of metrics in the default endpoint.","provided_by":"rabbitmq_management","doc_url":"","stability":"stable"},{"name":"direct_exchange_routing_v2","state":"enabled","desc":"v2 direct exchange routing implementation","provided_by":"rabbit","doc_url":"","stability":"required"},{"name":"drop_unroutable_metric","state":"enabled","desc":"Count unroutable publishes to be dropped in stats","provided_by":"rabbitmq_management_agent","doc_url":"","stability":"required"},{"name":"empty_basic_get_metric","state":"enabled","desc":"Count AMQP `basic.get` on empty queues in stats","provided_by":"rabbitmq_management_agent","doc_url":"","stability":"required"},{"name":"feature_flags_v2","state":"enabled","desc":"Feature flags subsystem V2","provided_by":"rabbit","doc_url":"","stability":"required"},{"name":"implicit_default_bindings","state":"enabled","desc":"Default bindings are now implicit, instead of being stored in the database","provided_by":"rabbit","doc_url":"","stability":"required"},{"name":"khepri_db","state":"disabled","desc":"Use the new Khepri Raft-based metadata store","provided_by":"rabbit","doc_url":"","stability":"experimental"},{"name":"listener_records_in_ets","state":"enabled","desc":"Store listener records in ETS instead of Mnesia","provided_by":"rabbit","doc_url":"","stability":"required"},{"name":"maintenance_mode_status","state":"enabled","desc":"Maintenance mode status","provided_by":"rabbit","doc_url":"","stability":"required"},{"name":"message_containers","state":"enabled","desc":"Message containers.","provided_by":"rabbit","doc_url":"","stability":"stable"},{"name":"message_containers_deaths_v2","state":"enabled","desc":"Bug fix for dead letter cycle detection","provided_by":"rabbit","doc_url":"https://github.com/rabbitmq/rabbitmq-server/issues/11159","stability":"stable"},{"name":"quorum_queue","state":"enabled","desc":"Support queues of type `quorum`","provided_by":"rabbit","doc_url":"https://www.rabbitmq.com/quorum-queues.html","stability":"required"},{"name":"quorum_queue_non_voters","state":"enabled","desc":"Allows new quorum queue members to be added as non voters initially.","provided_by":"rabbit","doc_url":"","stability":"stable"},{"name":"restart_streams","state":"enabled","desc":"Support for restarting streams with optional preferred next leader argument.Used to implement stream leader rebalancing","provided_by":"rabbit","doc_url":"","stability":"stable"},{"name":"stream_filtering","state":"enabled","desc":"Support for stream filtering.","provided_by":"rabbit","doc_url":"","stability":"stable"},{"name":"stream_queue","state":"enabled","desc":"Support queues of type `stream`","provided_by":"rabbit","doc_url":"https://www.rabbitmq.com/stream.html","stability":"required"},{"name":"stream_sac_coordinator_unblock_group","state":"enabled","desc":"Bug fix to unblock a group of consumers in a super stream partition","provided_by":"rabbit","doc_url":"https://github.com/rabbitmq/rabbitmq-server/issues/7743","stability":"stable"},{"name":"stream_single_active_consumer","state":"enabled","desc":"Single active consumer for streams","provided_by":"rabbit","doc_url":"https://www.rabbitmq.com/stream.html","stability":"required"},{"name":"stream_update_config_command","state":"enabled","desc":"A new internal command that is used to update streams as part of a policy.","provided_by":"rabbit","doc_url":"","stability":"stable"},{"name":"tracking_records_in_ets","state":"enabled","desc":"Store tracking records in ETS instead of Mnesia","provided_by":"rabbit","doc_url":"","stability":"required"},{"name":"user_limits","state":"enabled","desc":"Configure connection and channel limits for a user","provided_by":"rabbit","doc_url":"","stability":"required"},{"name":"virtual_host_metadata","state":"enabled","desc":"Virtual host metadata (description, tags, etc)","provided_by":"rabbit","doc_url":"","stability":"required"}]}
+
+==> waiting for Patroni primary + replicas and enabling synchronous mode
+leader=172.31.20.4 replicas=2
+synchronous_standby_names=node2
+
+==> applying database bootstrap and migrations
+bootstrapping schema from database/init.sql
+marking baseline 0001_baseline
+marked 1 migration(s) as applied
+applying 0002_expand_jitter_dispatch
+applying 0003_backfill_jitter_dispatch
+applying 0004_slot_unique
+  running 0004_slot_unique outside a transaction
+applying 0005_contract_jitter_dispatch
+applying 0006_expand_idempotency_leases
+applying 0007_backfill_attempts
+applying 0008_active_execution_unique
+  running 0008_active_execution_unique outside a transaction
+applying 0009_outbox
+applying 0010_scheduled_events
+applying 0011_tenant_quotas
+applying 0012_archive_tables
+applying 0013_scheduled_event_headers
+applied 12 migration(s)
+
+==> starting RabbitMQ exporter on node1
+
+==> waiting for PgBouncer on all nodes
+
+
+
+==> building and starting application services on all nodes
+node1: bb2e3890-b2dd-46ed-9b59-fd71ef5b8aab
+node2: ba85c524-8244-4899-aa7f-52470ce6588a
+node3: a5adddaa-1fa3-46e9-90ab-83ea0e3cbc4a
+#36 [coordinator 5/5] COPY . .
+#36 DONE 0.1s
+
+#37 [coordinator] exporting to image
+#37 exporting layers 0.3s done
+#37 writing image sha256:d5e2e6441c6b65f0bf8a4c28bf530d668e126fa832e8a10dfc1ef5e322a55f50
+#37 writing image sha256:d5e2e6441c6b65f0bf8a4c28bf530d668e126fa832e8a10dfc1ef5e322a55f50 done
+#37 naming to docker.io/library/scheduler-ha-app-coordinator done
+#37 DONE 0.4s
+
+#38 [coordinator] resolving provenance for metadata file
+#38 DONE 0.0s
+
+#27 [api-gateway stage-1 4/5] RUN npm ci --only=production
+#27 8.253 npm warn deprecated @opentelemetry/propagator-jaeger@2.2.0: Package no longer supported. See https://github.com/open-telemetry/opentelemetry-js/pull/7077
+#27 ...
+
+#39 [api-gateway build 4/6] RUN npm ci
+#39 8.784 npm warn deprecated rimraf@3.0.2: Rimraf versions prior to v4 are no longer supported
+#39 9.443 npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory. Do not use it. Check out lru-cache if you want a good and tested way to coalesce async requests by a key value, which is much more comprehensive and powerful.
+#39 9.512 npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+#39 10.06 npm warn deprecated cron-parser@4.9.0: v4 is no longer maintained, upgrade to v5
+#39 ...
+
+#27 [api-gateway stage-1 4/5] RUN npm ci --only=production
+#27 10.20 npm warn deprecated @opentelemetry/sdk-trace-base@2.2.0: Use @opentelemetry/sdk-trace package
+#27 11.52 
+#27 11.52 added 197 packages, and audited 198 packages in 11s
+#27 11.53 
+#27 11.53 22 packages are looking for fund--output truncated--
+#33 exporting layers 0.5s done
+#33 writing image sha256:ab43387e2c339b247750627161ef009690883b54bcdcb19fc9df6b735ff9ae3b 0.0s done
+#33 naming to docker.io/library/scheduler-ha-app-worker-2 0.0s done
+#33 DONE 0.5s
+
+#34 [coordinator 5/5] COPY . .
+#34 DONE 0.2s
+
+#35 [worker-3] resolving provenance for metadata file
+#35 DONE 0.0s
+
+#36 [worker-2] resolving provenance for metadata file
+#36 DONE 0.0s
+
+#37 [worker-1] resolving provenance for metadata file
+#37 DONE 0.0s
+
+#38 [coordinator] exporting to image
+#38 exporting layers 0.4s done
+#38 writing image sha256:ba08aeb46869d5c9d8826120e5a975ad797f51c685bbec724a744c93d0317b7f
+#38 writing image sha256:ba08aeb46869d5c9d8826120e5a975ad797f51c685bbec724a744c93d0317b7f done
+#38 naming to docker.io/library/scheduler-ha-app-coordinator done
+#38 DONE 0.4s
+
+#39 [coordinator] resolving provenance for metadata file
+#39 DONE 0.0s
+
+#30 [api-gateway build 4/6] RUN npm ci
+#30 11.38 npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory. Do not use it. Check out lru-cache if you want a good and tested way to coalesce async requests by a key value, which is much more comprehensive and powerful.
+#30 11.38 npm warn deprecated glob@7.2.3: Old versions of glob --output truncated--
+#24 [coordinator 4/5] RUN pip install --no-cache-dir -r requirements.txt
+#24 DONE 10.4s
+
+#27 [api-gateway stage-1 4/5] RUN npm ci --only=production
+#27 9.873 npm warn deprecated @opentelemetry/propagator-jaeger@2.2.0: Package no longer supported. See https://github.com/open-telemetry/opentelemetry-js/pull/7077
+#27 ...
+
+#34 [worker-3] resolving provenance for metadata file
+#34 DONE 0.0s
+
+#35 [worker-2] resolving provenance for metadata file
+#35 DONE 0.0s
+
+#36 [worker-1] resolving provenance for metadata file
+#36 DONE 0.0s
+
+#37 [coordinator 5/5] COPY . .
+#37 DONE 0.1s
+
+#38 [coordinator] exporting to image
+#38 exporting layers 0.4s done
+#38 writing image sha256:180d5f82e45a1db6d23be4f00e7519cec9b938456c4046594cb438a2a7f380c3 done
+#38 naming to docker.io/library/scheduler-ha-app-coordinator done
+#38 DONE 0.4s
+
+#39 [coordinator] resolving provenance for metadata file
+#39 DONE 0.0s
+
+#27 [api-gateway stage-1 4/5] RUN npm ci --only=production
+#27 12.52 npm warn deprecated @opentelemetry/sdk-trace-base@2.2.0: Use @o--output truncated--
+==> ensuring quorum queue membership across all brokers
+
+==> waiting for API through the per-node HAProxy
+{"status":"ok","service":"api-gateway","version":"dev"}==> starting the nginx load balancer on node1
+
+==> deployment complete
+API URLs:
+  http://13.207.2.119:8080
+  http://15.206.211.232:8080
+  http://65.0.118.42:8080
+Load balancer: http://13.207.2.119:8081 (nginx on node1)
+Grafana:    http://13.207.2.119:3001
+Prometheus: http://13.207.2.119:9091
+RabbitMQ:   http://13.207.2.119:15672
+PgBouncer:  <node-ip>:6432 (local transaction pooler)
+SSM:
+  node1: aws ssm start-session --target i-04edb2bde1c4c2371 --region ap-south-1
+  node2: aws ssm start-session --target i-0971d5c38b4cff21e --region ap-south-1
+  node3: aws ssm start-session --target i-0768416dc03bcd66d --region ap-south-1

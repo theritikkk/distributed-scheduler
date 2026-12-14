@@ -1,0 +1,258 @@
+# Unit tests for the alert rules. Run with:
+#   make alert-test
+#   docker run --rm -v "$PWD/monitoring/prometheus:/rules" \
+#     prom/prometheus:v2.55.1 promtool test rules /rules/tests/alerts.test.yml
+
+rule_files:
+  - /rules/alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # The coordinator drains scheduler.due and scheduler.results with basic_get()
+  # pull loops, so RabbitMQ reports zero consumers there by design. Those two
+  # series must never trigger the worker-consumer alert.
+  - interval: 1m
+    input_series:
+      - series: 'rabbitmq_queue_consumers{queue="scheduler.due"}'
+        values: '0x10'
+      - series: 'rabbitmq_queue_consumers{queue="scheduler.results"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: RabbitMQQueueConsumersMissing
+        exp_alerts: []
+
+  # A real worker queue with no consumers still alerts.
+  - interval: 1m
+    input_series:
+      - series: 'rabbitmq_queue_consumers{queue="scheduler.tasks"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: RabbitMQQueueConsumersMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              queue: scheduler.tasks
+            exp_annotations:
+              summary: "No consumers on scheduler.tasks"
+              description: "The worker queue has zero consumers for 5m. Check worker connectivity, broker health, and whether the queue is paused by a partition or alarm."
+
+  # If the pull loop stops iterating, the app-level heartbeat fires even though
+  # the broker consumer count is irrelevant for these queues.
+  - interval: 1m
+    input_series:
+      - series: 'scheduler_consumer_last_seen_timestamp_seconds{coordinator_id="c1",consumer="due"}'
+        values: '0+0x10'
+      - series: 'scheduler_consumer_last_seen_timestamp_seconds{coordinator_id="c1",consumer="result"}'
+        values: '0+0x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: CoordinatorConsumerLoopStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              consumer: due
+            exp_annotations:
+              summary: "Coordinator due pull loop is stalled"
+              description: "No pull-loop iteration has completed for 5m 0s. Check coordinator logs, database connectivity, backpressure state, and RabbitMQ health. A stopped coordinator process is covered by ServiceTargetDown."
+          - exp_labels:
+              severity: critical
+              consumer: result
+            exp_annotations:
+              summary: "Coordinator result pull loop is stalled"
+              description: "No pull-loop iteration has completed for 5m 0s. Check coordinator logs, database connectivity, backpressure state, and RabbitMQ health. A stopped coordinator process is covered by ServiceTargetDown."
+
+  # Fresh heartbeats must not alert.
+  - interval: 1m
+    input_series:
+      - series: 'scheduler_consumer_last_seen_timestamp_seconds{coordinator_id="c1",consumer="due"}'
+        values: '0+60x10'
+      - series: 'scheduler_consumer_last_seen_timestamp_seconds{coordinator_id="c1",consumer="result"}'
+        values: '0+60x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: CoordinatorConsumerLoopStalled
+        exp_alerts: []
+
+  # PITR health: a failed attempt, an old success, a stalled archive, and
+  # archive_command failures must each fire. The success timestamp is 1 second
+  # after the epoch so the 36-hour staleness expression is deterministic.
+  - interval: 1m
+    input_series:
+      - series: 'scheduler_pitr_is_primary{instance="node1:9100",job="node",topology="ha"}'
+        values: '1x2221'
+      - series: 'scheduler_pitr_last_attempt_success{instance="node1:9100",job="node",topology="ha"}'
+        values: '0x60'
+      - series: 'scheduler_pitr_last_success_timestamp_seconds{instance="node1:9100",job="node",topology="ha"}'
+        values: '1x2221'
+      - series: 'scheduler_pitr_backup_duration_seconds{instance="node1:9100",job="node",topology="ha"}'
+        values: '42x2221'
+      - series: 'scheduler_wal_archive_last_archived_age_seconds{instance="node1:9100",job="node",topology="ha"}'
+        values: '1000x60'
+      - series: 'scheduler_wal_archive_failed_total{instance="node1:9100",job="node",topology="ha"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: PitrBackupFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: node1:9100
+              job: node
+              topology: ha
+            exp_annotations:
+              summary: "The last WAL-G base backup failed"
+              description: "The current Patroni primary reports a failed backup attempt. Check scheduler-wal-g-backup.service, S3 reachability, the instance role, and WAL-G logs. WAL archiving may still be running, so PITR is not necessarily lost yet."
+      - eval_time: 11m
+        alertname: WALArchiveStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: node1:9100
+              job: node
+              topology: ha
+            exp_annotations:
+              summary: "PostgreSQL WAL archiving is stalled"
+              description: "The current primary has not archived a WAL segment in 15m, or has never archived one. Check archive_command, WAL-G credentials, S3 connectivity, and pg_stat_archiver."
+      - eval_time: 21m
+        alertname: WALArchiveFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "PostgreSQL archive_command failures detected"
+              description: "pg_stat_archiver.failed_count increased in the last 15m. PostgreSQL retains WAL until archiving succeeds, so the data volume will grow."
+      - eval_time: 37h
+        alertname: PitrBackupStale
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "No successful WAL-G base backup in 36h"
+              description: "The newest successful base backup is more than 36h old. WAL segments alone are not a complete restore path. Check the backup timer and S3 bucket."
+
+  # -1 means pg_stat_archiver has never recorded a successful archive on the
+  # primary. That must alert too; the age expression alone would stay below 900.
+  - interval: 1m
+    input_series:
+      - series: 'scheduler_pitr_is_primary{instance="node1:9100",job="node",topology="ha"}'
+        values: '1x15'
+      - series: 'scheduler_wal_archive_last_archived_age_seconds{instance="node1:9100",job="node",topology="ha"}'
+        values: '-1x15'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: WALArchiveStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: node1:9100
+              job: node
+              topology: ha
+            exp_annotations:
+              summary: "PostgreSQL WAL archiving is stalled"
+              description: "The current primary has not archived a WAL segment in 15m, or has never archived one. Check archive_command, WAL-G credentials, S3 connectivity, and pg_stat_archiver."
+
+  # A failed attempt recorded while a node was primary must not keep alerting
+  # after it is demoted. Only the current primary's attempt counts.
+  - interval: 1m
+    input_series:
+      - series: 'scheduler_pitr_is_primary{instance="node1:9100",job="node",topology="ha"}'
+        values: '1x15'
+      - series: 'scheduler_pitr_last_attempt_success{instance="node1:9100",job="node",topology="ha"}'
+        values: '1x15'
+      - series: 'scheduler_pitr_is_primary{instance="node2:9100",job="node",topology="ha"}'
+        values: '0x15'
+      - series: 'scheduler_pitr_last_attempt_success{instance="node2:9100",job="node",topology="ha"}'
+        values: '0x15'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: PitrBackupFailing
+        exp_alerts: []
+
+  # No successful base backup has ever been recorded.
+  - interval: 1m
+    input_series:
+      - series: 'scheduler_pitr_last_success_timestamp_seconds{topology="ha"}'
+        values: '0x130'
+    alert_rule_test:
+      - eval_time: 2h1m
+        alertname: PitrBackupNeverSucceeded
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "No WAL-G base backup has ever succeeded"
+              description: "The backup timer has run for two hours without recording a successful base backup. Check scheduler-wal-g-backup.service, the S3 prefix, the instance profile, and WAL-G logs."
+
+  # Redis Cluster: each master has one replica. A node whose :7001 is a replica
+  # reports zero connected_slaves and must not be mistaken for an unhealthy
+  # master (the post-failover topology on 2026-12-13 had this shape).
+  - interval: 1m
+    input_series:
+      - series: 'redis_connected_slaves{instance="node1:9121",topology="ha"}'
+        values: '1x15'
+      - series: 'redis_instance_info{instance="node1:9121",topology="ha",role="master",redis_mode="cluster"}'
+        values: '1x15'
+      - series: 'redis_connected_slaves{instance="node2:9121",topology="ha"}'
+        values: '1x15'
+      - series: 'redis_instance_info{instance="node2:9121",topology="ha",role="master",redis_mode="cluster"}'
+        values: '1x15'
+      - series: 'redis_connected_slaves{instance="node3:9121",topology="ha"}'
+        values: '0x15'
+      - series: 'redis_instance_info{instance="node3:9121",topology="ha",role="slave",redis_mode="cluster"}'
+        values: '1x15'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: RedisMasterHasNoReplicas
+        exp_alerts: []
+
+  # Redis Cluster: a real master with zero replicas still alerts.
+  - interval: 1m
+    input_series:
+      - series: 'redis_connected_slaves{instance="node1:9121",topology="ha"}'
+        values: '0x15'
+      - series: 'redis_instance_info{instance="node1:9121",topology="ha",role="master",redis_mode="cluster"}'
+        values: '1x15'
+      - series: 'redis_connected_slaves{instance="node2:9121",topology="ha"}'
+        values: '1x15'
+      - series: 'redis_instance_info{instance="node2:9121",topology="ha",role="master",redis_mode="cluster"}'
+        values: '1x15'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: RedisMasterHasNoReplicas
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Redis master has no replica (cluster) or fewer than two (sentinel)"
+              description: "The elected master reports 0 connected replicas. Cluster masters need at least one replica; a Sentinel master needs two. Check replica health and placement."
+
+  # Sentinel: the elected master must keep two replicas.
+  - interval: 1m
+    input_series:
+      - series: 'redis_connected_slaves{instance="node1:9121",topology="ha"}'
+        values: '2x15'
+      - series: 'redis_instance_info{instance="node1:9121",topology="ha",role="master",redis_mode="standalone"}'
+        values: '1x15'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: RedisMasterHasNoReplicas
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'redis_connected_slaves{instance="node1:9121",topology="ha"}'
+        values: '1x15'
+      - series: 'redis_instance_info{instance="node1:9121",topology="ha",role="master",redis_mode="standalone"}'
+        values: '1x15'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: RedisMasterHasNoReplicas
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Redis master has no replica (cluster) or fewer than two (sentinel)"
+              description: "The elected master reports 1 connected replicas. Cluster masters need at least one replica; a Sentinel master needs two. Check replica health and placement."

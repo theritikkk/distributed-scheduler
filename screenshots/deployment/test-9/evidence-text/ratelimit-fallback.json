@@ -1,0 +1,44 @@
+[
+  {
+    "metric": {
+      "__name__": "scheduler_ratelimit_fallback_active",
+      "instance": "172.31.32.222:3000",
+      "job": "api-gateway",
+      "node": "node1",
+      "scope": "global:ingress",
+      "topology": "ha"
+    },
+    "value": [
+      1797124696.261,
+      "0"
+    ]
+  },
+  {
+    "metric": {
+      "__name__": "scheduler_ratelimit_fallback_active",
+      "instance": "172.31.31.226:3000",
+      "job": "api-gateway",
+      "node": "node3",
+      "scope": "global:ingress",
+      "topology": "ha"
+    },
+    "value": [
+      1797124696.261,
+      "0"
+    ]
+  },
+  {
+    "metric": {
+      "__name__": "scheduler_ratelimit_fallback_active",
+      "instance": "172.31.31.226:3000",
+      "job": "api-gateway",
+      "node": "node3",
+      "scope": "user:tasks",
+      "topology": "ha"
+    },
+    "value": [
+      1797124696.261,
+      "0"
+    ]
+  }
+]

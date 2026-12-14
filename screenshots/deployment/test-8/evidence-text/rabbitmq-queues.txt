@@ -1,0 +1,6 @@
+name	type	members	consumers	messages
+scheduler.due	quorum	[rabbit@node1, rabbit@node3, rabbit@node2]	0	0
+scheduler.tasks	quorum	[rabbit@node2, rabbit@node3, rabbit@node1]	18	0
+scheduler.tasks.dlq	quorum	[rabbit@node3, rabbit@node2, rabbit@node1]	0	0
+scheduler.results	quorum	[rabbit@node2, rabbit@node3, rabbit@node1]	0	0
+

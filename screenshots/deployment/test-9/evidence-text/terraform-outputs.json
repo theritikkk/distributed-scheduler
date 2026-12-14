@@ -1,0 +1,154 @@
+{
+  "allowed_cidr": {
+    "sensitive": false,
+    "type": "string",
+    "value": "103.77.3.222/32"
+  },
+  "api_dns_name": {
+    "sensitive": false,
+    "type": "string",
+    "value": ""
+  },
+  "api_dns_url": {
+    "sensitive": false,
+    "type": "string",
+    "value": ""
+  },
+  "api_https_urls": {
+    "sensitive": false,
+    "type": [
+      "object",
+      {
+        "node1": "string",
+        "node2": "string",
+        "node3": "string"
+      }
+    ],
+    "value": {
+      "node1": "https://13.206.123.254:8443",
+      "node2": "https://3.109.59.76:8443",
+      "node3": "https://13.202.139.182:8443"
+    }
+  },
+  "api_url": {
+    "sensitive": false,
+    "type": "string",
+    "value": "http://172.31.34.1:8080"
+  },
+  "api_urls": {
+    "sensitive": false,
+    "type": [
+      "object",
+      {
+        "node1": "string",
+        "node2": "string",
+        "node3": "string"
+      }
+    ],
+    "value": {
+      "node1": "http://172.31.34.1:8080",
+      "node2": "http://172.31.1.7:8080",
+      "node3": "http://172.31.25.67:8080"
+    }
+  },
+  "artifact_bucket": {
+    "sensitive": false,
+    "type": "string",
+    "value": "scheduler-ha-lab-artifacts-00b76fd6"
+  },
+  "aws_region": {
+    "sensitive": false,
+    "type": "string",
+    "value": "ap-south-1"
+  },
+  "backup_bucket": {
+    "sensitive": false,
+    "type": "string",
+    "value": "scheduler-ha-lab-pitr-00b76fd6"
+  },
+  "node_availability_zones": {
+    "sensitive": false,
+    "type": [
+      "object",
+      {
+        "node1": "string",
+        "node2": "string",
+        "node3": "string"
+      }
+    ],
+    "value": {
+      "node1": "ap-south-1a",
+      "node2": "ap-south-1b",
+      "node3": "ap-south-1c"
+    }
+  },
+  "node_ids": {
+    "sensitive": false,
+    "type": [
+      "object",
+      {
+        "node1": "string",
+        "node2": "string",
+        "node3": "string"
+      }
+    ],
+    "value": {
+      "node1": "i-0af9099f3eaf4efa4",
+      "node2": "i-05426ac0ca1f6cdf1",
+      "node3": "i-05886f5f641ea9318"
+    }
+  },
+  "node_private_ips": {
+    "sensitive": false,
+    "type": [
+      "object",
+      {
+        "node1": "string",
+        "node2": "string",
+        "node3": "string"
+      }
+    ],
+    "value": {
+      "node1": "172.31.34.1",
+      "node2": "172.31.1.7",
+      "node3": "172.31.25.67"
+    }
+  },
+  "node_public_ips": {
+    "sensitive": false,
+    "type": [
+      "object",
+      {
+        "node1": "string",
+        "node2": "string",
+        "node3": "string"
+      }
+    ],
+    "value": {
+      "node1": "13.206.123.254",
+      "node2": "3.109.59.76",
+      "node3": "13.202.139.182"
+    }
+  },
+  "ssm_commands": {
+    "sensitive": false,
+    "type": [
+      "object",
+      {
+        "node1": "string",
+        "node2": "string",
+        "node3": "string"
+      }
+    ],
+    "value": {
+      "node1": "aws ssm start-session --target i-0af9099f3eaf4efa4 --region ap-south-1",
+      "node2": "aws ssm start-session --target i-05426ac0ca1f6cdf1 --region ap-south-1",
+      "node3": "aws ssm start-session --target i-05886f5f641ea9318 --region ap-south-1"
+    }
+  },
+  "walg_s3_prefix": {
+    "sensitive": false,
+    "type": "string",
+    "value": "s3://scheduler-ha-lab-pitr-00b76fd6/wal"
+  }
+}

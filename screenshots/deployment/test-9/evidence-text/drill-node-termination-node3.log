@@ -1,0 +1,54 @@
+==> node-termination-node3
+    started: 2026-12-13T01:20:11Z
+    log:     /Users/ritikraj/Documents/GitHub/distributed-scheduler/deploy/ha-lab/drills/results/node-termination-node3-20261213T012011Z.log
+    target:   node3 (172.31.31.226, i-0917aea7b1190b16f)
+    observer: node1
+    survivor: node2
+    redis:    cluster
+==> checking the pre-termination steady state
+    node1 /ready is healthy
+    node2 /ready is healthy
+    node3 /ready is healthy
+    RabbitMQ running nodes: 3
+==> terminating node3
+shutting-down	running
+    EC2 state: terminated
+==> waiting for PostgreSQL writes through the surviving HAProxy
+    PostgreSQL write RTO: 33s
+==> waiting for the surviving TLS endpoints
+    node1 /ready is healthy
+    node2 /ready is healthy
+==> waiting for a two-node RabbitMQ quorum
+    RabbitMQ running nodes: 2
+==> waiting for the Redis Cluster to elect a replacement master
+    cluster_state=ok cluster_slots_fail=0
+    Redis Cluster slot-owner RTO: 46s
+==> capturing the surviving topology
+--- patroni
++ Cluster: scheduler (7718324772594941972) ---------+----+-----------+
+| Member | Host          | Role         | State     | TL | Lag in MB |
++--------+---------------+--------------+-----------+----+-----------+
+| node1  | 172.31.32.222 | Leader       | running   | 14 |           |
+| node2  | 172.31.2.16   | Sync Standby | streaming | 14 |         0 |
++--------+---------------+--------------+-----------+----+-----------+
+--- rabbitmq
+2
+--- redis cluster
+ccd17eec90214831b92cc333043e6c3206076738 172.31.31.226:7002@17002 slave,fail 058ccc01b6d7ef7f341a0e84d11524a1b3f8e6b2 1797124819549 1797124817000 2 connected
+058ccc01b6d7ef7f341a0e84d11524a1b3f8e6b2 172.31.2.16:7001@17001 master - 0 1797124863113 2 connected 5461-10922
+e318325b55bf7d5236e92ac09e77e0120962e10a 172.31.32.222:7002@17002 master - 0 1797124863000 8 connected 10923-16383
+aac05b2ff93cd006508f93586e0243ea73a4cd93 172.31.2.16:7002@17002 master - 0 1797124864119 7 connected 0-5460
+20d937020b3c179625b80f4c4ee5cb7c446e9902 172.31.31.226:7001@17001 master,fail - 1797124818741 1797124816525 3 connected
+3d4ab46d4e74a3e43c660cb035cf71852f5b8674 172.31.32.222:7001@17001 myself,slave aac05b2ff93cd006508f93586e0243ea73a4cd93 0 0 7 connected
+Instance termination drill measured:
+  terminated node:       node3 (172.31.31.226)
+  EC2 state:             terminated
+  PostgreSQL write RTO:  33s
+  API readiness RTO:     38s
+  RabbitMQ quorum RTO:   42s
+  Redis slot-owner RTO:  46s
+  surviving nodes:       node1, node2
+  surviving quorum:      2/3 RabbitMQ, 2/3 API, 2/3 etcd/Patroni
+
+Instance termination drill passed. Rebuild node3 before
+running any three-node assertion or another drill.

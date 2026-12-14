@@ -1,0 +1,56 @@
+[
+    {
+        "InstanceId": "i-0917aea7b1190b16f",
+        "State": "terminated",
+        "AZ": "ap-south-1c",
+        "PrivateIp": null,
+        "PublicIp": null,
+        "Type": "m7i-flex.large",
+        "LaunchTime": "2026-12-12T07:58:03+00:00"
+    },
+    {
+        "InstanceId": "i-05886f5f641ea9318",
+        "State": "running",
+        "AZ": "ap-south-1c",
+        "PrivateIp": "172.31.25.67",
+        "PublicIp": "13.202.139.182",
+        "Type": "m7i-flex.large",
+        "LaunchTime": "2026-12-13T01:24:07+00:00"
+    },
+    {
+        "InstanceId": "i-02bf83ac32d92cc4a",
+        "State": "terminated",
+        "AZ": "ap-south-1a",
+        "PrivateIp": null,
+        "PublicIp": null,
+        "Type": "m7i-flex.large",
+        "LaunchTime": "2026-12-12T07:58:03+00:00"
+    },
+    {
+        "InstanceId": "i-0af9099f3eaf4efa4",
+        "State": "running",
+        "AZ": "ap-south-1a",
+        "PrivateIp": "172.31.34.1",
+        "PublicIp": "13.206.123.254",
+        "Type": "m7i-flex.large",
+        "LaunchTime": "2026-12-13T01:26:13+00:00"
+    },
+    {
+        "InstanceId": "i-08361bf1effcaa74b",
+        "State": "terminated",
+        "AZ": "ap-south-1b",
+        "PrivateIp": null,
+        "PublicIp": null,
+        "Type": "m7i-flex.large",
+        "LaunchTime": "2026-12-12T07:58:03+00:00"
+    },
+    {
+        "InstanceId": "i-05426ac0ca1f6cdf1",
+        "State": "running",
+        "AZ": "ap-south-1b",
+        "PrivateIp": "172.31.1.7",
+        "PublicIp": "3.109.59.76",
+        "Type": "m7i-flex.large",
+        "LaunchTime": "2026-12-13T01:24:38+00:00"
+    }
+]

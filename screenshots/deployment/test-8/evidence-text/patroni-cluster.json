@@ -1,0 +1,35 @@
+{
+    "members": [
+        {
+            "name": "node1",
+            "role": "leader",
+            "state": "running",
+            "api_url": "http://172.31.32.222:8008/patroni",
+            "host": "172.31.32.222",
+            "port": 5432,
+            "timeline": 10
+        },
+        {
+            "name": "node2",
+            "role": "sync_standby",
+            "state": "streaming",
+            "api_url": "http://172.31.2.16:8008/patroni",
+            "host": "172.31.2.16",
+            "port": 5432,
+            "timeline": 10,
+            "lag": 0
+        },
+        {
+            "name": "node3",
+            "role": "replica",
+            "state": "streaming",
+            "api_url": "http://172.31.31.226:8008/patroni",
+            "host": "172.31.31.226",
+            "port": 5432,
+            "timeline": 10,
+            "lag": 0
+        }
+    ],
+    "scope": "scheduler"
+}
+

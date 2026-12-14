@@ -96,7 +96,7 @@ idempotent skip. It does not run the command twice.
 
 ### Retry and dead letter
 
-- Retry backoff: `min(60 s, 1 s × 2^attempt)` with full/equal/none jitter.
+- Retry backoff: `min(5 min, 5 s × 2^attempt)` with full/equal/none jitter.
 - The execution returns to `pending` with `next_attempt_at`, and an outbox
   `task.retry` row commits in the same transaction.
 - After `max_retries + 1` attempts, the worker writes a `task.result` with

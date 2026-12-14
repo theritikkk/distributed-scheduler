@@ -1,14 +1,19 @@
-# Software load balancer for the HA lab (replacement for an AWS NLB).
+# Software load balancer / TLS terminator for the HA lab.
 #
-# One nginx runs on each node when the "lb" compose profile is enabled. It
-# accepts client HTTP on :8081 and load balances across the per-node HAProxy
-# API listeners on :8080. The per-node HAProxy still owns backend health
-# checks for PostgreSQL, RabbitMQ, and the local API process.
+# One nginx runs on every node when the "lb" compose profile is enabled. It
+# accepts client HTTP on :8081 (health + redirect) and HTTPS on :8443, then
+# load balances across the per-node HAProxy API listeners on :8080. The
+# per-node HAProxy still owns backend health checks for PostgreSQL, RabbitMQ,
+# and the local API process.
 #
 # Open-source nginx has passive upstream health checks only. max_fails and
 # fail_timeout are deliberate: two consecutive failures take a node out for
 # 10 seconds, while proxy_next_upstream retries the next node so a client does
 # not see a 502 during a single node failure.
+#
+# TLS certificates are rendered by deploy.sh into ./runtime/tls. For a
+# production deployment, provide certificates from ACM/Let's Encrypt or a
+# managed load balancer instead of the self-signed lab certificate.
 user nginx;
 worker_processes auto;
 pid /var/run/nginx.pid;
@@ -34,6 +39,11 @@ http {
     keepalive_timeout 65;
     client_max_body_size 2m;
 
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ''      close;
+    }
+
     upstream scheduler_api {
         least_conn;
         server __NODE1_IP__:8080 max_fails=2 fail_timeout=10s;
@@ -42,33 +52,96 @@ http {
         keepalive 64;
     }
 
+    # HTTP: local liveness plus redirect. Keeping /health on plain HTTP lets
+    # simple external health checks work without SNI or certificate trust.
     server {
         listen 8081;
         server_name _;
 
-        # Local liveness endpoint. It does not depend on the API backends, so
-        # an orchestrator or operator can distinguish "nginx is up" from
-        # "the API tier is up".
         location = /health {
             access_log off;
             add_header Content-Type text/plain;
             return 200 "ok\n";
         }
 
+        # Loopback-only for nginx-prometheus-exporter. Never expose this.
+        location = /nginx_status {
+            stub_status;
+            access_log off;
+            allow 127.0.0.1;
+            allow ::1;
+            deny all;
+        }
+
         location / {
-            proxy_pass http://scheduler_api;
+            return 301 https://$host:8443$request_uri;
+        }
+    }
+
+    server {
+        listen 8443 ssl;
+        http2 on;
+        server_name _;
+
+        ssl_certificate     /etc/nginx/tls/tls.crt;
+        ssl_certificate_key /etc/nginx/tls/tls.key;
+        ssl_protocols       TLSv1.2 TLSv1.3;
+        ssl_ciphers         ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+        ssl_prefer_server_ciphers off;
+        ssl_session_cache   shared:SSL:10m;
+        ssl_session_timeout 1d;
+        ssl_session_tickets off;
+        ssl_ecdh_curve      X25519:prime256v1:secp384r1;
+
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+        location = /health {
+            access_log off;
+            add_header Content-Type text/plain;
+            return 200 "ok\n";
+        }
+
+        # Proxied readiness: /health proves nginx is alive, /ready proves at
+        # least one API backend can serve traffic. Use /ready for DNS or
+        # managed-load-balancer health checks.
+        location = /ready {
+            access_log off;
+            proxy_pass http://scheduler_api/health/ready;
             proxy_http_version 1.1;
             proxy_set_header Connection "";
             proxy_set_header Host $host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header X-Forwarded-Proto https;
+            proxy_set_header X-Forwarded-Port 8443;
+            proxy_connect_timeout 3s;
+            proxy_read_timeout 10s;
+            proxy_next_upstream error timeout http_502 http_503 http_504;
+            proxy_next_upstream_tries 2;
+            proxy_next_upstream_timeout 10s;
+        }
+
+        location / {
+            proxy_pass http://scheduler_api;
+            proxy_http_version 1.1;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto https;
+            proxy_set_header X-Forwarded-Port 8443;
+            proxy_set_header X-Forwarded-Host $host;
 
             proxy_connect_timeout 3s;
             proxy_send_timeout 30s;
             proxy_read_timeout 30s;
 
             # Retry a different node on connection failure or a gateway error.
+            # POST requests are not retried unless they are idempotent; clients
+            # that need safe retries should send an Idempotency-Key.
             proxy_next_upstream error timeout http_502 http_503 http_504;
             proxy_next_upstream_tries 2;
             proxy_next_upstream_timeout 10s;

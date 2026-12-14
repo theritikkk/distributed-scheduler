@@ -1,0 +1,27 @@
+==> pitr-restore
+    started: 2026-12-14T13:58:57Z
+    log:     /Users/ritikraj/Documents/GitHub/distributed-scheduler/deploy/ha-lab/drills/results/pitr-restore-20261214T135857Z.log
+    backup prefix: s3://scheduler-ha-lab-pitr-00b76fd6/wal-test9c
+    target time:   end of archived WAL
+==> checking WAL-G backups at s3://scheduler-ha-lab-pitr-00b76fd6/wal-test9c
+    latest base backup: base_000000010000000000000005
+    recovery target:    end of archived WAL
+==> preparing the restore volume
+==> starting the restore container on port 55432
+==> waiting for promotion
+{
+  "timestamp": "2026-12-14T13:59:05.720041+00:00",
+  "latest_backup": "base_000000010000000000000005",
+  "target_time": "end-of-wal",
+  "restore_seconds": 7,
+  "task_rows": 1,
+  "public_tables": 13,
+  "status": "promoted"
+}
+keeping scheduler-pitr-restore on port 55432; remove with:
+  docker rm -f scheduler-pitr-restore && docker volume rm scheduler_pitr_restore
+
+PITR restore drill passed: promoted in 7s, tasks rows=1, public tables=13.
+
+PITR restore drill completed on node1.
+The result JSON is also stored on the node at /var/lib/scheduler/pitr-restore-result.json.

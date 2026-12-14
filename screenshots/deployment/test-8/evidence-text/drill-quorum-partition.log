@@ -1,0 +1,37 @@
+==> quorum-partition
+    started: 2026-12-12T09:38:20Z
+    log:     /Users/ritikraj/Documents/GitHub/distributed-scheduler/deploy/ha-lab/drills/results/quorum-partition-20261212T093820Z.log
+==> resetting the drill queue
+==> publishing the pre-partition canary
+    {"routed":true}
+==> isolating node3 from node1 and node2
+blocked:     running nodes from node1: 2
+==> publishing a canary with two of three brokers available
+    {"routed":true}
+==> isolating node2 from node1 (node1 now has no majority)
+blocked:     running nodes from node1: 1
+    drill queue state:        unavailable
+==> publishing from the minority partition (must not acknowledge durability)
+SSM command failed on node1 (Failed): rabbitmq POST exchanges/%2F/amq.default/publish
+
+curl: (7) Failed to connect to 127.0.0.1:15672 after 0 ms: Could not connect to server
+failed to run commands: exit status 7
+    
+==> healing the partitions
+==> healing all drill partitions
+    measured minority window: 23s
+==> waiting for a three-node cluster and an available queue
+    running nodes: 3
+    queue state:   running
+==> consuming the drill queue after heal
+    [{"payload_bytes":23,"redelivered":false,"exchange":"","routing_key":"scheduler.drill.quorum","message_count":1,"properties":{"delivery_mode":2},"payload":"canary-before-partition","payload_encoding":"string"},{"payload_bytes":15,"redelivered":false,"exchange":"","routing_key":"scheduler.drill.quorum","message_count":0,"properties":{"delivery_mode":2},"payload":"canary-majority","payload_encoding":"string"}]
+    minority publish was rejected (expected)
+
+Quorum partition drill measured:
+  one broker isolated: cluster stayed available (2/3 running)
+  second broker isolated: node1 lost quorum (1/3 running), queue state unavailable
+  minority window after loss: 23s
+  heal: three running nodes, majority canaries present exactly once
+  minority publish accepted: 0
+
+Quorum partition drill passed.

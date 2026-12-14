@@ -6,10 +6,10 @@ Every screenshot was captured from the running local Docker Compose stack on
 macOS on 2026-11-11; the benchmark itself ran on 2026-11-10. Nothing here was
 mocked or replayed.
 
-> **Not AWS evidence.** The AWS HA lab was destroyed after the v1.4.0 drills and
-> was not re-provisioned for this test. These captures are explicitly local
-> Docker E2E measurements; they are not a cloud capacity benchmark and should
-> not be presented as an AWS deployment.
+> **Not AWS evidence.** The AWS HA lab was not running for this test (it was
+> later re-provisioned for the separate 2026-11-12 test-7 drills). These
+> captures are explicitly local Docker E2E measurements; they are not a cloud
+> capacity benchmark and should not be presented as an AWS deployment.
 
 ---
 

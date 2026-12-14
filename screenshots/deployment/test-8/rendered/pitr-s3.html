@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>PITR restore and S3 backup proof</title>
+<style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 28px 32px; background: #0b1020; color: #d6e2f0;
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+header { border-bottom: 1px solid #22304a; padding-bottom: 14px; margin-bottom: 18px; }
+h1 { font-size: 20px; margin: 0 0 6px; color: #fff; letter-spacing: .2px; }
+.sub { color: #8fa6c4; font-size: 12.5px; }
+.badge { display: inline-block; margin-top: 10px; padding: 3px 9px; border-radius: 999px;
+  background: #12233b; border: 1px solid #294a72; color: #8cc8ff; font-size: 11.5px; }
+pre { margin: 0 0 16px; padding: 18px 20px; background: #070b14; border: 1px solid #1d2a40;
+  border-radius: 10px; font-size: 12.2px; line-height: 1.52; white-space: pre-wrap;
+  word-break: break-word; overflow-wrap: anywhere; }
+table { width: 100%; border-collapse: collapse; margin: 0 0 18px; font-size: 12.5px; }
+th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #1d2a40; vertical-align: top; }
+th { color: #8cc8ff; font-weight: 600; background: #0d1729; }
+.ok { color: #5ee39a; font-weight: 700; }
+.warn { color: #ffc46b; font-weight: 700; }
+footer { margin-top: 14px; color: #61748e; font-size: 11.5px; }
+</style></head><body>
+<header><h1>PITR restore and S3 backup proof</h1><div class="sub">WAL-G v3.0.10 static binary, base backup, continuous WAL, and a promoted restore in 7 s</div>
+<div class="badge">AWS HA lab &middot; ap-south-1 &middot; 2026-12-12 &middot; account 845724369720</div></header>
+<h2 style='font-size:14px;color:#8cc8ff'>Restore drill result</h2><pre>{
+  &quot;timestamp&quot;: &quot;2026-12-12T08:59:21.475065+00:00&quot;,
+  &quot;latest_backup&quot;: &quot;base_00000003000000000000002E&quot;,
+  &quot;target_time&quot;: &quot;end-of-wal&quot;,
+  &quot;restore_seconds&quot;: 7,
+  &quot;task_rows&quot;: 0,
+  &quot;public_tables&quot;: 13,
+  &quot;status&quot;: &quot;promoted&quot;
+}</pre><h2 style='font-size:14px;color:#8cc8ff'>Primary PITR metrics (node1)</h2><pre># HELP scheduler_pitr_is_primary Whether this node is the current Patroni primary.
+# TYPE scheduler_pitr_is_primary gauge
+scheduler_pitr_is_primary{topology=&quot;ha&quot;} 1
+# HELP scheduler_pitr_last_attempt_success Whether the most recent backup attempt succeeded (1) or failed (0).
+# TYPE scheduler_pitr_last_attempt_success gauge
+scheduler_pitr_last_attempt_success{topology=&quot;ha&quot;} 1
+# HELP scheduler_pitr_last_success_timestamp_seconds Unix timestamp of the last successful base backup.
+# TYPE scheduler_pitr_last_success_timestamp_seconds gauge
+scheduler_pitr_last_success_timestamp_seconds{topology=&quot;ha&quot;} 1797065127
+# HELP scheduler_pitr_backup_duration_seconds Duration of the most recent successful backup.
+# TYPE scheduler_pitr_backup_duration_seconds gauge
+scheduler_pitr_backup_duration_seconds{topology=&quot;ha&quot;} 2
+# HELP scheduler_wal_archive_failed_total PostgreSQL archive_command failures since startup.
+# TYPE scheduler_wal_archive_failed_total gauge
+scheduler_wal_archive_failed_total{topology=&quot;ha&quot;} 0
+# HELP scheduler_wal_archive_last_archived_age_seconds Age of the last archived WAL segment, or -1 if none.
+# TYPE scheduler_wal_archive_last_archived_age_seconds gauge
+scheduler_wal_archive_last_archived_age_seconds{topology=&quot;ha&quot;} 2</pre><h2 style='font-size:14px;color:#8cc8ff'>S3 WAL-G inventory (tail)</h2><pre>2026-12-12 15:15:31      72383 wal/wal_005/0000000A000000000000005A.lz4
+
+Total Objects: 86
+   Total Size: 14677617</pre>
+<footer>Source: screenshots/deployment/test-8/evidence-text. Rendered from captured command output; no values were edited.</footer>
+</body></html>

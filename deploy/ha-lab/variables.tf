@@ -29,7 +29,36 @@ variable "allowed_cidr" {
 }
 
 variable "exposed_ports" {
-  description = "Operator-facing ports exposed only on node1"
+  description = "Operator-facing ports exposed only on node1 (monitoring/management)"
   type        = list(number)
-  default     = [3001, 8081, 9091, 15672]
+  default     = [3001, 9091, 9093, 15672]
+}
+
+variable "backup_retention_days" {
+  description = "S3 lifecycle expiration for WAL-G backup objects"
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.backup_retention_days >= 7
+    error_message = "backup_retention_days must be at least 7 so at least one weekly restore point survives."
+  }
+}
+
+variable "backup_force_destroy" {
+  description = "Allow terraform destroy to delete backup objects. Set false for long-lived environments."
+  type        = bool
+  default     = true
+}
+
+variable "route53_zone_id" {
+  description = "Optional existing Route53 public hosted zone ID for a stable API DNS name"
+  type        = string
+  default     = ""
+}
+
+variable "api_dns_name" {
+  description = "Optional API DNS name within route53_zone_id, e.g. scheduler.example.com"
+  type        = string
+  default     = ""
 }

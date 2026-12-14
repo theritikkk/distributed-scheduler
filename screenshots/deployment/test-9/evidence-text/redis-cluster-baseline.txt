@@ -1,0 +1,37 @@
+==== cluster-info
+cluster_state:ok
+cluster_slots_assigned:16384
+cluster_slots_ok:16384
+cluster_slots_pfail:0
+cluster_slots_fail:0
+cluster_known_nodes:6
+cluster_size:3
+cluster_current_epoch:6
+cluster_my_epoch:1
+cluster_stats_messages_ping_sent:290
+cluster_stats_messages_pong_sent:304
+cluster_stats_messages_sent:594
+cluster_stats_messages_ping_received:299
+cluster_stats_messages_pong_received:290
+cluster_stats_messages_meet_received:5
+cluster_stats_messages_received:594
+total_cluster_links_buffer_limit_exceeded:0
+==== cluster-nodes
+e318325b55bf7d5236e92ac09e77e0120962e10a 172.31.32.222:7002@17002 slave 20d937020b3c179625b80f4c4ee5cb7c446e9902 0 1797124579392 3 connected
+3d4ab46d4e74a3e43c660cb035cf71852f5b8674 172.31.32.222:7001@17001 myself,master - 0 0 1 connected 0-5460
+20d937020b3c179625b80f4c4ee5cb7c446e9902 172.31.31.226:7001@17001 master - 0 1797124579000 3 connected 10923-16383
+058ccc01b6d7ef7f341a0e84d11524a1b3f8e6b2 172.31.2.16:7001@17001 master - 0 1797124579090 2 connected 5461-10922
+ccd17eec90214831b92cc333043e6c3206076738 172.31.31.226:7002@17002 slave 058ccc01b6d7ef7f341a0e84d11524a1b3f8e6b2 0 1797124579000 2 connected
+aac05b2ff93cd006508f93586e0243ea73a4cd93 172.31.2.16:7002@17002 slave 3d4ab46d4e74a3e43c660cb035cf71852f5b8674 0 1797124580398 1 connected
+==== containers
+scheduler-ha-data-redis-cluster-2-1 Up 3 minutes
+scheduler-ha-data-redis-cluster-1-1 Up 3 minutes
+scheduler-ha-data-redis-exporter-1 Up 3 minutes
+scheduler-ha-data-redis-sentinel-proxy-1 Up 17 hours
+scheduler-ha-data-redis-sentinel-1 Up 17 hours
+scheduler-ha-data-redis-1 Up 16 hours
+==== app-env
+REDIS_MODE=cluster
+RATE_LIMIT_MODE=observe
+RATE_LIMIT_ENABLED=true
+REDIS_CLUSTER_NODES=172.31.32.222:7001,172.31.2.16:7001,172.31.31.226:7001

@@ -118,9 +118,10 @@ Worker retry backoff has its own jitter (`RETRY_JITTER_MODE`):
 - `equal`: uniform `ceiling/2..ceiling`
 - `none`: deterministic ceiling
 
-The ceiling is `min(60 s, 1 s × 2^retry_count)` with the exponent capped at 20.
-This spreads retry storms; it does not change `dispatch_at` or the execution
-slot identity.
+The ceiling is `min(5 min, 5 s × 2^retry_count)` with the exponent capped at 20
+(`_BASE_BACKOFF_MS=5000`, `_MAX_BACKOFF_MS=300000` in `worker/main.py`). This
+spreads retry storms; it does not change `dispatch_at` or the execution slot
+identity.
 
 ## Metrics that expose scheduling behavior
 

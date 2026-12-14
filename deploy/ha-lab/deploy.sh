@@ -42,8 +42,15 @@ require_command rsync
 require_command openssl
 require_command python3
 require_command tar
+require_command curl
 
 log "reading Terraform outputs"
+
+# Preserve an explicit WAL-G prefix. The Terraform output block below is eval'd
+# and also exports WALG_S3_PREFIX; without this snapshot the output would
+# overwrite the operator's choice after a clean rebuild.
+WALG_S3_PREFIX_REQUESTED="${WALG_S3_PREFIX:-}"
+
 TF_JSON="$(terraform -chdir="$TF_DIR" output -json)"
 eval "$(TF_JSON="$TF_JSON" python3 - <<'PY'
 import json
@@ -54,10 +61,12 @@ data = json.loads(os.environ["TF_JSON"])
 required = [
     "api_urls",
     "artifact_bucket",
+    "backup_bucket",
     "node_ids",
     "node_private_ips",
     "node_public_ips",
     "node_availability_zones",
+    "walg_s3_prefix",
 ]
 missing = [name for name in required if name not in data]
 if missing:
@@ -68,8 +77,12 @@ for name in ("node_ids", "node_private_ips", "node_public_ips", "node_availabili
     if sorted(values) != ["node1", "node2", "node3"]:
         raise SystemExit(f"{name} must contain node1, node2, and node3")
 
-for name in ("artifact_bucket",):
+for name in ("artifact_bucket", "backup_bucket", "walg_s3_prefix"):
     print(f"{name.upper()}={shlex.quote(str(data[name]['value']))}")
+if data.get("api_dns_url", {}).get("value"):
+    print(f"API_DNS_URL={shlex.quote(str(data['api_dns_url']['value']))}")
+if data.get("api_dns_name", {}).get("value"):
+    print(f"API_DNS_NAME={shlex.quote(str(data['api_dns_name']['value']))}")
 for name in ("node_ids", "node_private_ips", "node_public_ips", "node_availability_zones"):
     for node in ("node1", "node2", "node3"):
         key = name.replace("node_", "").replace("availability_zones", "az").upper()
@@ -84,16 +97,65 @@ PY
 )"
 
 BUCKET="$ARTIFACT_BUCKET"
+WALG_S3_PREFIX="${WALG_S3_PREFIX_REQUESTED:-${WALG_S3_PREFIX:-s3://$BACKUP_BUCKET/wal}}"
+# The Patroni image is RHEL 8.10 (glibc 2.28). Published WAL-G assets need
+# glibc 2.31+, so the lab ships a static CGO_ENABLED=0 build in the bundle.
+WALG_VERSION="${WALG_VERSION:-v3.0.10}"
+WALG_SHA256="${WALG_SHA256:-5072ce5882ab983d7cd46891430dee6c673e7e4438af2979ef850911eba4297c}"
+REDIS_MODE="${REDIS_MODE:-sentinel}"
+case "$REDIS_MODE" in
+  sentinel|cluster) ;;
+  *)
+    echo "REDIS_MODE must be sentinel or cluster, got: $REDIS_MODE" >&2
+    exit 1
+    ;;
+esac
+# RESET_DATA=1 discards the etcd/Patroni/RabbitMQ/Redis Docker volumes before
+# deploying. Use it only when intentionally bootstrapping a new cluster (for
+# example after instance replacement); pair it with a fresh WAL-G prefix so the
+# new database system identifier never sees another cluster's WAL.
+RESET_DATA="${RESET_DATA:-0}"
+case "$RESET_DATA" in
+  0|1) ;;
+  *)
+    echo "RESET_DATA must be 0 or 1, got: $RESET_DATA" >&2
+    exit 1
+    ;;
+esac
+if [ "$RESET_DATA" = "1" ] && [ -z "$WALG_S3_PREFIX_REQUESTED" ]; then
+  echo "RESET_DATA=1 requires an explicit fresh WALG_S3_PREFIX; reusing the default prefix mixes database system identifiers" >&2
+  exit 1
+fi
 ETCD_INITIAL_CLUSTER="node1=http://$NODE1_IP:2380,node2=http://$NODE2_IP:2380,node3=http://$NODE3_IP:2380"
 NODE_IDS=("$NODE1_ID" "$NODE2_ID" "$NODE3_ID")
 NODE_NAMES=("node1" "node2" "node3")
 NODE_IPS=("$NODE1_IP" "$NODE2_IP" "$NODE3_IP")
-NODE_PUBLIC_IPS=("$NODE1_PUBLIC_IP" "$NODE2_PUBLIC_IP" "$NODE3_PUBLIC_IP")
 API_URLS=(
-  "http://$NODE1_PUBLIC_IP:8080"
-  "http://$NODE2_PUBLIC_IP:8080"
-  "http://$NODE3_PUBLIC_IP:8080"
+  "http://$NODE1_IP:8080"
+  "http://$NODE2_IP:8080"
+  "http://$NODE3_IP:8080"
 )
+HTTPS_URLS=(
+  "https://$NODE1_PUBLIC_IP:8443"
+  "https://$NODE2_PUBLIC_IP:8443"
+  "https://$NODE3_PUBLIC_IP:8443"
+)
+
+# Fetch the static WAL-G build on the operator machine and put it in the
+# bundle. The node cannot download it from the artifact bucket directly (its
+# instance role only reads the backup bucket); the presigned bundle already
+# carries everything else. build-walg.sh can regenerate this object.
+WALG_LOCAL="${WALG_STATIC_BINARY:-$TF_DIR/runtime/wal-g}"
+if [ ! -x "$WALG_LOCAL" ]; then
+  log "fetching static WAL-G $WALG_VERSION from s3://$ARTIFACT_BUCKET"
+  mkdir -p "$TF_DIR/runtime"
+  aws s3 cp "s3://$ARTIFACT_BUCKET/wal-g/$WALG_VERSION/wal-g-pg-linux-amd64-static" "$WALG_LOCAL" --only-show-errors
+fi
+if command -v sha256sum >/dev/null 2>&1; then
+  echo "$WALG_SHA256  $WALG_LOCAL" | sha256sum -c -
+else
+  echo "$WALG_SHA256  $WALG_LOCAL" | shasum -a 256 -c -
+fi
 
 log "staging working tree"
 mkdir -p "$STAGE/app"
@@ -123,6 +185,37 @@ rsync -a \
   --exclude 'monitoring/targets' \
   --exclude 'runtime' \
   "$ROOT/" "$STAGE/app/"
+
+# The static WAL-G binary travels in the bundle so every node installs the same
+# checksum-verified file without needing artifact-bucket read permission.
+install -m 755 "$WALG_LOCAL" "$STAGE/app/wal-g-static"
+
+# TLS for the per-node nginx entry point. Supply a real certificate with
+# TLS_CERT_FILE/TLS_KEY_FILE; otherwise generate a self-signed lab certificate
+# with every node IP in the SAN list. The lab certificate is intentionally not
+# a production trust chain.
+TLS_DIR="$STAGE/app/deploy/ha-lab/tls"
+mkdir -p "$TLS_DIR"
+if [ -n "${TLS_CERT_FILE:-}" ] || [ -n "${TLS_KEY_FILE:-}" ]; then
+  if [ -z "${TLS_CERT_FILE:-}" ] || [ -z "${TLS_KEY_FILE:-}" ]; then
+    echo "set both TLS_CERT_FILE and TLS_KEY_FILE, or neither" >&2
+    exit 1
+  fi
+  install -m 644 "$TLS_CERT_FILE" "$TLS_DIR/tls.crt"
+  install -m 600 "$TLS_KEY_FILE" "$TLS_DIR/tls.key"
+  echo "using operator-supplied TLS certificate"
+else
+  SAN="DNS:localhost,DNS:scheduler-ha-lab,IP:127.0.0.1,IP:$NODE1_IP,IP:$NODE2_IP,IP:$NODE3_IP,IP:$NODE1_PUBLIC_IP,IP:$NODE2_PUBLIC_IP,IP:$NODE3_PUBLIC_IP"
+  if [ -n "${API_DNS_NAME:-}" ]; then
+    SAN="$SAN,DNS:$API_DNS_NAME"
+  fi
+  openssl req -x509 -newkey rsa:2048 -sha256 -days 825 -nodes \
+    -keyout "$TLS_DIR/tls.key" -out "$TLS_DIR/tls.crt" \
+    -subj "/CN=scheduler-ha-lab" \
+    -addext "subjectAltName=$SAN" >/dev/null 2>&1
+  chmod 600 "$TLS_DIR/tls.key"
+  echo "generated a self-signed TLS certificate for the lab"
+fi
 
 ENV_FILE="$TF_DIR/.env"
 if [ -f "$ENV_FILE" ]; then
@@ -159,8 +252,14 @@ APP_ENV=production
 NODE_ENV=production
 PORT=3000
 CORS_ORIGIN=*
-TRUST_PROXY=false
+TRUST_PROXY=1
 LOG_REQUESTS=true
+
+# Entry point / TLS / deployment identity
+AWS_REGION=$REGION
+REDIS_MODE=$REDIS_MODE
+WALG_S3_PREFIX=$WALG_S3_PREFIX
+WALG_RETENTION_FULL=7
 
 TASK_MAX_RETRIES=3
 SCHEDULER_RECONCILE_INTERVAL_SEC=120
@@ -231,6 +330,38 @@ EOF
 chmod 600 "$STAGE/app/.env"
 install -m 600 "$STAGE/app/.env" "$ENV_FILE"
 fi
+
+# The deployment .env may predate newer settings. Update the values that must
+# follow the current Terraform topology while leaving credentials untouched.
+set_env() {
+  local key="$1" value="$2"
+  sed -i.bak "/^${key}=/d" "$STAGE/app/.env"
+  printf '%s=%s\n' "$key" "$value" >> "$STAGE/app/.env"
+}
+ensure_env() {
+  local key="$1" value="$2"
+  grep -q "^${key}=" "$STAGE/app/.env" || printf '%s=%s\n' "$key" "$value" >> "$STAGE/app/.env"
+}
+
+set_env TRUST_PROXY 1
+set_env AWS_REGION "$REGION"
+set_env REDIS_MODE "$REDIS_MODE"
+set_env WALG_S3_PREFIX "$WALG_S3_PREFIX"
+ensure_env WALG_RETENTION_FULL 7
+if [ "$REDIS_MODE" = "cluster" ]; then
+  set_env REDIS_CLUSTER_NODES "$NODE1_IP:7001,$NODE2_IP:7001,$NODE3_IP:7001"
+  set_env REDIS_EXPORTER_ADDR "redis://127.0.0.1:7001"
+else
+  sed -i.bak '/^REDIS_CLUSTER_NODES=/d' "$STAGE/app/.env"
+  set_env REDIS_EXPORTER_ADDR "redis://127.0.0.1:6379"
+fi
+ensure_env PAGERDUTY_ROUTING_KEY "${PAGERDUTY_ROUTING_KEY:-}"
+ensure_env SLACK_WEBHOOK_URL "${SLACK_WEBHOOK_URL:-}"
+ensure_env SLACK_CHANNEL "${SLACK_CHANNEL:-#alerts}"
+ensure_env ALERTMANAGER_DEFAULT_WEBHOOK "${ALERTMANAGER_DEFAULT_WEBHOOK:-}"
+rm -f "$STAGE/app/.env.bak"
+chmod 600 "$STAGE/app/.env"
+install -m 600 "$STAGE/app/.env" "$ENV_FILE"
 
 log "generating Prometheus file_sd targets"
 mkdir -p "$STAGE/app/monitoring/targets"
@@ -308,11 +439,25 @@ write(
         for node, ip in ips.items()
     ],
 )
+write(
+    "nginx.json",
+    [
+        {"targets": [f"{ip}:9113"], "labels": {"node": node, "topology": "ha"}}
+        for node, ip in ips.items()
+    ],
+)
+write(
+    "node.json",
+    [
+        {"targets": [f"{ip}:9100"], "labels": {"node": node, "topology": "ha"}}
+        for node, ip in ips.items()
+    ],
+)
 PY
 
 log "creating bundle"
 TAR_FLAGS=()
-if tar --version 2>/dev/null | grep -qi bsdtar; then
+if grep -qi bsdtar <<<"$(tar --version 2>/dev/null)"; then
   TAR_FLAGS=(--no-mac-metadata --no-xattrs)
 fi
 COPYFILE_DISABLE=1 tar "${TAR_FLAGS[@]}" -C "$STAGE/app" -czf "$BUNDLE" .
@@ -436,7 +581,16 @@ curl -fsSL '$URL' -o /tmp/scheduler-ha.tgz
 if [ -d /home/ec2-user/app ]; then
   cd /home/ec2-user/app
   docker compose -f docker-compose.ha-app.yml --profile monitoring down --remove-orphans >/dev/null 2>&1 || true
-  docker compose -f docker-compose.ha-data.yml down --remove-orphans >/dev/null 2>&1 || true
+  if [ "$RESET_DATA" = "1" ]; then
+    echo "RESET_DATA=1: removing data volumes on $node"
+    docker compose -f docker-compose.ha-data.yml \
+      --profile sentinel --profile redis-cluster \
+      down --volumes --remove-orphans >/dev/null 2>&1 || true
+  else
+    docker compose -f docker-compose.ha-data.yml \
+      --profile sentinel --profile redis-cluster \
+      down --remove-orphans >/dev/null 2>&1 || true
+  fi
 fi
 rm -rf /home/ec2-user/app
 mkdir -p /home/ec2-user/app
@@ -467,7 +621,7 @@ $NODE3_IP node3
 # end scheduler-ha-lab
 HOSTS
 
-source .env
+source ./.env
 mkdir -p runtime
 render() {
   sed \
@@ -491,12 +645,30 @@ render deploy/ha-lab/ha/rabbitmq.conf.tmpl runtime/rabbitmq.conf
 render deploy/ha-lab/ha/pgbouncer.ini.tmpl runtime/pgbouncer.ini
 render deploy/ha-lab/ha/pgbouncer-userlist.txt.tmpl runtime/pgbouncer-userlist.txt
 chmod 755 runtime/patroni-post-bootstrap.sh
+
+# TLS entry point. The certificate is generated once by deploy.sh and shipped
+# in the bundle; every node terminates TLS locally.
+mkdir -p runtime/tls
+install -m 644 deploy/ha-lab/tls/tls.crt runtime/tls/tls.crt
+install -m 600 deploy/ha-lab/tls/tls.key runtime/tls/tls.key
+
+# WAL-G must exist before Patroni starts: Docker would otherwise create a
+# directory at the read-only mount path. The binary is the static build carried
+# in the bundle; the installer verifies its checksum.
+WALG_VERSION='$WALG_VERSION' WALG_SHA256='$WALG_SHA256' \
+  bash deploy/ha-lab/ha/install-walg.sh
+
+mkdir -p /var/lib/node_exporter/textfile
 chown -R ec2-user:ec2-user /home/ec2-user/app
 # edoburu/pgbouncer runs as uid/gid 70 and must be able to read the auth file.
 chown 70:70 runtime/pgbouncer.ini runtime/pgbouncer-userlist.txt
 chmod 600 runtime/pgbouncer-userlist.txt
 
-docker compose -f docker-compose.ha-data.yml up -d
+case "\${REDIS_MODE:-sentinel}" in
+  cluster) PROFILE_ARGS=(--profile redis-cluster) ;;
+  *)       PROFILE_ARGS=(--profile sentinel) ;;
+esac
+docker compose -f docker-compose.ha-data.yml "\${PROFILE_ARGS[@]}" up -d
 docker compose -f docker-compose.ha-data.yml ps
 EOF
 }
@@ -517,6 +689,22 @@ for entry in "${PREPARE_COMMANDS[@]}"; do
   cmd="${entry##*:}"
   wait_ssm_command "$id" "$cmd"
 done
+
+if [ "$REDIS_MODE" = "cluster" ]; then
+  log "forming the six-node Redis Cluster"
+  REDIS_SCRIPT="$(cat <<'EOF'
+#!/bin/bash
+set -euo pipefail
+cd /home/ec2-user/app
+set -a
+source ./.env
+set +a
+bash deploy/ha-lab/ha/setup-redis-cluster.sh
+EOF
+)"
+  REDIS_CMD="$(send_ssm "$NODE1_ID" "$REDIS_SCRIPT" "scheduler HA form redis cluster")"
+  wait_ssm_command "$NODE1_ID" "$REDIS_CMD"
+fi
 
 wait_rabbit_ready() {
   local id="$1"
@@ -557,7 +745,7 @@ EOF
 )"
   cmd="$(send_ssm "$NODE1_ID" "$script" "scheduler HA check rabbitmq $node")"
   out="$(wait_ssm_command "$NODE1_ID" "$cmd" || true)"
-  printf '%s' "$out" | grep -q '^joined$'
+  grep -q '^joined$' <<<"$out"
 }
 
 rabbitmq_step() {
@@ -642,7 +830,7 @@ BOOTSTRAP_SCRIPT="$(cat <<EOF
 #!/bin/bash
 set -euo pipefail
 cd /home/ec2-user/app
-source .env
+source ./.env
 primary=0
 replicas=0
 leader=""
@@ -693,7 +881,7 @@ MIGRATE_SCRIPT="$(cat <<'EOF'
 #!/bin/bash
 set -euo pipefail
 cd /home/ec2-user/app
-source .env
+source ./.env
 docker run --rm --network host \
   -v /home/ec2-user/app:/app \
   -w /app \
@@ -773,6 +961,28 @@ for entry in "${APP_COMMANDS[@]}"; do
   wait_ssm_command "$id" "$cmd"
 done
 
+log "installing the WAL-G backup timer on all nodes"
+BACKUP_COMMANDS=()
+for index in 0 1 2; do
+  node="${NODE_NAMES[$index]}"
+  id="${NODE_IDS[$index]}"
+  script="$(cat <<EOF
+#!/bin/bash
+set -euo pipefail
+cd /home/ec2-user/app
+bash deploy/ha-lab/ha/install-backup-timer.sh
+EOF
+)"
+  cmd="$(send_ssm "$id" "$script" "scheduler HA install backup timer $node")"
+  echo "$node: $cmd"
+  BACKUP_COMMANDS+=("$id:$cmd")
+done
+for entry in "${BACKUP_COMMANDS[@]}"; do
+  id="${entry%%:*}"
+  cmd="${entry##*:}"
+  wait_ssm_command "$id" "$cmd"
+done
+
 # Quorum queue membership is fixed when a queue is first declared. If the
 # queues were originally created before all three brokers joined (for example
 # during a partial redeploy), later declarations do not add replicas. Add any
@@ -801,52 +1011,105 @@ EOF
 QUEUE_MEMBERS_CMD="$(send_ssm "$NODE1_ID" "$QUEUE_MEMBERS_SCRIPT" "scheduler HA ensure quorum members")"
 wait_ssm_command "$NODE1_ID" "$QUEUE_MEMBERS_CMD"
 
-log "waiting for API through the per-node HAProxy"
-HEALTHY_API=""
-for _ in $(seq 1 90); do
-  for url in "${API_URLS[@]}"; do
-    if curl -fsS "$url/health" >/tmp/scheduler-ha-health.json 2>/dev/null; then
-      HEALTHY_API="$url"
-      cat /tmp/scheduler-ha-health.json
-      break 2
-    fi
-  done
+# HAProxy :8080 is VPC-only, so check every local listener over SSM before
+# exposing it through nginx.
+log "waiting for the local API behind each HAProxy"
+API_READY_COMMANDS=()
+for index in 0 1 2; do
+  node="${NODE_NAMES[$index]}"
+  id="${NODE_IDS[$index]}"
+  script="$(cat <<'EOF'
+#!/bin/bash
+set -euo pipefail
+for _ in {1..90}; do
+  if curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then
+    exit 0
+  fi
   sleep 5
 done
-if [ -z "$HEALTHY_API" ]; then
-  echo "API health check failed on every node" >&2
-  exit 1
-fi
+echo "local HAProxy API health check failed" >&2
+docker compose -f /home/ec2-user/app/docker-compose.ha-app.yml ps || true
+exit 1
+EOF
+)"
+  cmd="$(send_ssm "$id" "$script" "scheduler HA check API $node")"
+  echo "$node: $cmd"
+  API_READY_COMMANDS+=("$id:$cmd")
+done
+for entry in "${API_READY_COMMANDS[@]}"; do
+  id="${entry%%:*}"
+  cmd="${entry##*:}"
+  wait_ssm_command "$id" "$cmd"
+done
 
-log "starting the nginx load balancer on node1"
-NGINX_SCRIPT="$(cat <<'EOF'
+log "starting the nginx TLS entry point on all nodes"
+NGINX_COMMANDS=()
+for index in 0 1 2; do
+  node="${NODE_NAMES[$index]}"
+  id="${NODE_IDS[$index]}"
+  script="$(cat <<'EOF'
 #!/bin/bash
 set -euo pipefail
 cd /home/ec2-user/app
-docker compose -f docker-compose.ha-data.yml --profile lb up -d nginx
+docker compose -f docker-compose.ha-data.yml --profile lb up -d nginx nginx-exporter
 for _ in {1..60}; do
-  if curl -fsS http://127.0.0.1:8081/health >/dev/null 2>&1; then
+  if curl -kfsS https://127.0.0.1:8443/health >/dev/null 2>&1 \
+      && curl -kfsS https://127.0.0.1:8443/ready >/dev/null 2>&1; then
     exit 0
   fi
   sleep 2
 done
 docker compose -f docker-compose.ha-data.yml logs --tail=80 nginx || true
+docker compose -f docker-compose.ha-data.yml logs --tail=40 nginx-exporter || true
 exit 1
 EOF
 )"
-NGINX_CMD="$(send_ssm "$NODE1_ID" "$NGINX_SCRIPT" "scheduler HA start nginx")"
-wait_ssm_command "$NODE1_ID" "$NGINX_CMD"
+  cmd="$(send_ssm "$id" "$script" "scheduler HA start nginx $node")"
+  echo "$node: $cmd"
+  NGINX_COMMANDS+=("$id:$cmd")
+done
+for entry in "${NGINX_COMMANDS[@]}"; do
+  id="${entry%%:*}"
+  cmd="${entry##*:}"
+  wait_ssm_command "$id" "$cmd"
+done
+
+log "verifying HTTPS entry points on all nodes"
+for url in "${HTTPS_URLS[@]}"; do
+  ready=""
+  for _ in $(seq 1 60); do
+    if curl -kfsS "$url/ready" >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 3
+  done
+  if [ -z "$ready" ]; then
+    echo "HTTPS readiness check failed: $url/ready" >&2
+    exit 1
+  fi
+  echo "  $url ready"
+done
 
 log "deployment complete"
-echo "API URLs:"
+echo "HTTPS entry points (nginx on every node):"
+for url in "${HTTPS_URLS[@]}"; do
+  echo "  $url"
+done
+echo "Internal HAProxy HTTP listeners (VPC-only):"
 for url in "${API_URLS[@]}"; do
   echo "  $url"
 done
-echo "Load balancer: http://$NODE1_PUBLIC_IP:8081 (nginx on node1)"
-echo "Grafana:    http://$NODE1_PUBLIC_IP:3001"
-echo "Prometheus: http://$NODE1_PUBLIC_IP:9091"
-echo "RabbitMQ:   http://$NODE1_PUBLIC_IP:15672"
-echo "PgBouncer:  <node-ip>:6432 (local transaction pooler)"
+if [ -n "${API_DNS_URL:-}" ]; then
+  echo "Stable DNS endpoint: $API_DNS_URL"
+fi
+echo "Grafana:      http://$NODE1_PUBLIC_IP:3001"
+echo "Prometheus:   http://$NODE1_PUBLIC_IP:9091"
+echo "Alertmanager: http://$NODE1_PUBLIC_IP:9093"
+echo "RabbitMQ:     http://$NODE1_PUBLIC_IP:15672"
+echo "PGBouncer:    <node-ip>:6432 (local transaction pooler)"
+echo "PITR prefix:  $WALG_S3_PREFIX"
+echo "Backup timer: systemctl list-timers scheduler-wal-g-backup.timer"
 echo "SSM:"
 echo "  node1: aws ssm start-session --target $NODE1_ID --region $REGION"
 echo "  node2: aws ssm start-session --target $NODE2_ID --region $REGION"

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Scoped AWS access and TLS entry point</title>
+<style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 28px 32px; background: #0b1020; color: #d6e2f0;
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+header { border-bottom: 1px solid #22304a; padding-bottom: 14px; margin-bottom: 18px; }
+h1 { font-size: 20px; margin: 0 0 6px; color: #fff; letter-spacing: .2px; }
+.sub { color: #8fa6c4; font-size: 12.5px; }
+.badge { display: inline-block; margin-top: 10px; padding: 3px 9px; border-radius: 999px;
+  background: #12233b; border: 1px solid #294a72; color: #8cc8ff; font-size: 11.5px; }
+pre { margin: 0 0 16px; padding: 18px 20px; background: #070b14; border: 1px solid #1d2a40;
+  border-radius: 10px; font-size: 12.2px; line-height: 1.52; white-space: pre-wrap;
+  word-break: break-word; overflow-wrap: anywhere; }
+table { width: 100%; border-collapse: collapse; margin: 0 0 18px; font-size: 12.5px; }
+th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #1d2a40; vertical-align: top; }
+th { color: #8cc8ff; font-weight: 600; background: #0d1729; }
+.ok { color: #5ee39a; font-weight: 700; }
+.warn { color: #ffc46b; font-weight: 700; }
+footer { margin-top: 14px; color: #61748e; font-size: 11.5px; }
+</style></head><body>
+<header><h1>Scoped AWS access and TLS entry point</h1><div class="sub">Short-lived deployer session, credential hygiene, one SAN certificate, and three healthy TLS endpoints</div>
+<div class="badge">AWS HA lab &middot; ap-south-1 &middot; 2026-12-12 &middot; account 845724369720</div></header>
+<h2 style='font-size:14px;color:#8cc8ff'>Assumed deployer role</h2><pre>{
+    &quot;UserId&quot;: &quot;AROA4J2IZYM4AUWVPA7QV:botocore-session-1797067207&quot;,
+    &quot;Account&quot;: &quot;845724369720&quot;,
+    &quot;Arn&quot;: &quot;arn:aws:sts::845724369720:assumed-role/scheduler-ha-deployer/botocore-session-1797067207&quot;
+}</pre><h2 style='font-size:14px;color:#8cc8ff'>Preflight</h2><pre>OK    region: ap-south-1
+
+==&gt; caller identity
+OK    caller: arn:aws:sts::845724369720:assumed-role/scheduler-ha-deployer/botocore-session-1797067207
+OK    account: 845724369720
+OK    the caller is using an assumed role
+OK    AWS profile: scheduler-ha
+
+==&gt; Terraform state
+OK    terraform validate
+OK    lab is deployed; backup bucket: scheduler-ha-lab-pitr-00b76fd6
+
+==&gt; read-only permission probes
+OK    ec2:DescribeInstances
+OK    ssm:DescribeInstanceInformation
+OK    s3:HeadBucket scheduler-ha-lab-pitr-00b76fd6
+
+==&gt; repository credential hygiene
+OK    deploy/ha-lab/.env is not tracked
+OK    no AWS access key pattern in tracked files
+OK    no aws_secret_access_key assignment in tracked files
+
+Preflight passed: 0 errors, 0 warning(s).</pre><h2 style='font-size:14px;color:#8cc8ff'>Per-node TLS certificate</h2><pre>=== node1 (13.126.200.233)
+subject= /CN=scheduler-ha-lab
+issuer= /CN=scheduler-ha-lab
+            Not Before: Dec 12 07:58:37 2026 GMT
+            Not After : Mar 16 07:58:37 2029 GMT
+                DNS:localhost, DNS:scheduler-ha-lab, IP Address:127.0.0.1, IP Address:172.31.32.222, IP Address:172.31.2.16, IP Address:172.31.31.226, IP Address:13.126.200.233, IP Address:15.252.136.53, IP Address:13.235.58.88
+=== node2 (15.252.136.53)
+subject= /CN=scheduler-ha-lab
+issuer= /CN=scheduler-ha-lab
+            Not Before: Dec 12 07:58:37 2026 GMT
+            Not After : Mar 16 07:58:37 2029 GMT
+                DNS:localhost, DNS:scheduler-ha-lab, IP Address:127.0.0.1, IP Address:172.31.32.222, IP Address:172.31.2.16, IP Address:172.31.31.226, IP Address:13.126.200.233, IP Address:15.252.136.53, IP Address:13.235.58.88
+=== node3 (13.235.58.88)
+subject= /CN=scheduler-ha-lab
+issuer= /CN=scheduler-ha-lab
+            Not Before: Dec 12 07:58:37 2026 GMT
+            Not After : Mar 16 07:58:37 2029 GMT
+                DNS:localhost, DNS:scheduler-ha-lab, IP Address:127.0.0.1, IP Address:172.31.32.222, IP Address:172.31.2.16, IP Address:172.31.31.226, IP Address:13.126.200.233, IP Address:15.252.136.53, IP Address:13.235.58.88</pre><h2 style='font-size:14px;color:#8cc8ff'>HTTPS readiness and HTTP redirect</h2><pre>node1 13.126.200.233 ready=200 health=200 http8081=&#x27;301 https://13.126.200.233:8443/ready&#x27;
+node2 15.252.136.53 ready=200 health=200 http8081=&#x27;301 https://15.252.136.53:8443/ready&#x27;
+node3 13.235.58.88 ready=200 health=200 http8081=&#x27;301 https://13.235.58.88:8443/ready&#x27;</pre>
+<footer>Source: screenshots/deployment/test-8/evidence-text. Rendered from captured command output; no values were edited.</footer>
+</body></html>

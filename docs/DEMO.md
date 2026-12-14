@@ -8,7 +8,7 @@ Step-by-step walkthrough for demonstrating the distributed scheduler end-to-end.
 
 - Stack running (`docker compose ps` shows all containers Up)
 - `jq` installed for readable JSON output
-- Replace `YOUR_EC2_IP` with your actual EC2 public IP (`13.232.85.244` in the current deployment)
+- Replace `YOUR_EC2_IP` with your actual EC2 public IP (or use `localhost` for the local Compose stack)
 
 ---
 
@@ -104,7 +104,7 @@ TASK=$(curl -s -X POST http://YOUR_EC2_IP:3000/api/v1/tasks \
     "task_name": "Demo hello",
     "command_payload": {"command": "echo hello-from-worker"},
     "schedule_type": "one-time",
-    "next_execution_time": "2026-06-01T10:00:00Z"
+    "next_execution_time": "<UTC time 2 minutes from now, e.g. 2026-12-09T10:00:00Z>"
   }')
 
 echo $TASK | jq
@@ -167,7 +167,7 @@ Expected: multiple execution rows, each with a stable `scheduled_for` slot. The 
 
 **Grafana** — `http://YOUR_EC2_IP:3001`
 - Open Dashboards → Distributed Scheduler v2.
-- Show: Active Workers (3), Queue Depth, Worker Utilization per replica.
+- Show: Active Workers (10), Queue Depth, Worker Utilization per replica.
 - Go to Explore → Loki → run: `{service="worker"} |= "completed"`
 
 **Prometheus** — `http://YOUR_EC2_IP:9091`
@@ -178,7 +178,7 @@ Expected: multiple execution rows, each with a stable `scheduled_for` slot. The 
 ## 3-minute demo talk track
 
 1. "The API is JWT-protected. I'll register and create a scheduled task."
-2. "The task is stored in PostgreSQL. The API publishes a TTL wakeup to RabbitMQ — when the TTL expires, the coordinator is triggered."
+2. "The task and a `task.scheduled` outbox event commit in one PostgreSQL transaction. The relay materializes a row in `scheduled_events`; when it is due, the timer poller publishes a wakeup to `scheduler.due`."
 3. "Here in the coordinator log you can see it picked up the task, created an execution record, and dispatched it to `scheduler.tasks`."
 4. "A worker picked it up, ran the command, and published the result back. The coordinator updated the execution history."
 5. "For recurring tasks, the coordinator advances from the execution's `scheduled_for` slot, so cadence does not drift, and reschedules automatically."
@@ -223,7 +223,7 @@ curl -s -X POST http://YOUR_EC2_IP:3000/api/v1/tasks \
     "task_name": "Poison task",
     "command_payload": {"command": "this_command_does_not_exist"},
     "schedule_type": "one-time",
-    "next_execution_time": "2026-06-01T10:05:00Z"
+    "next_execution_time": "<UTC time 2 minutes from now>"
   }' | jq
 # After 3 retries, check scheduler.tasks.dlq in RabbitMQ UI
 ```

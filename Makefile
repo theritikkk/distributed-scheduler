@@ -1,4 +1,4 @@
-.PHONY: build proto docker-up docker-down lint test concurrency-test db-init migrate migrate-up migrate-bootstrap migrate-status migrate-baseline migrate-rollback migrate-create archive-data
+.PHONY: build proto docker-up docker-down lint test alert-test alertmanager-test alert-delivery-test soak-test concurrency-test db-init migrate migrate-up migrate-bootstrap migrate-status migrate-baseline migrate-rollback migrate-create archive-data aws-preflight
 
 PYTHON ?= python3
 DATABASE_URL ?= postgresql://scheduler:scheduler_secret@localhost:5432/distributed_scheduler
@@ -34,6 +34,27 @@ test:
 	cd coordinator && $(PYTHON) -m pytest tests
 	cd worker && $(PYTHON) -m pytest tests
 	$(PYTHON) -m pytest tests
+
+alert-test:
+	docker run --rm --entrypoint /bin/promtool \
+		-v "$(CURDIR)/monitoring/prometheus:/rules:ro" \
+		prom/prometheus:v2.55.1 test rules /rules/tests/alerts.test.yml
+
+alertmanager-test:
+	./tests/alertmanager/run.sh
+
+alert-delivery-test:
+	./tests/alert-delivery/run.sh
+
+soak-test:
+	@test -n "$(BASE_URL)" || (echo "usage: make soak-test BASE_URL=https://host:8443 TOKEN=<jwt> [VUS=10] [DURATION=20m]" && exit 1)
+	@test -n "$(TOKEN)" || (echo "TOKEN is required" && exit 1)
+	@mkdir -p "$(or $(OUT_DIR),tests/load/results)"
+	BASE_URL="$(BASE_URL)" TOKEN="$(TOKEN)" VUS="$(or $(VUS),10)" DURATION="$(or $(DURATION),20m)" \
+		OUT_DIR="$(or $(OUT_DIR),tests/load/results)" k6 run tests/load/soak.js
+
+aws-preflight:
+	./scripts/aws-preflight.sh
 
 concurrency-test:
 	$(PYTHON) tests/concurrency/task_submission.py --base-url "$(BASE_URL)"

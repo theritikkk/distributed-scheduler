@@ -34,6 +34,14 @@ bootstrap:
         max_replication_slots: 20
         wal_keep_size: 256MB
         synchronous_commit: "on"
+        # WAL-G ships every completed segment to S3. archive_timeout bounds the
+        # RPO window for low-traffic periods; the base backup is taken by the
+        # scheduler-wal-g-backup systemd timer.
+        archive_mode: "on"
+        archive_command: "wal-g wal-push %p"
+        archive_timeout: 60
+        restore_command: "wal-g wal-fetch %f %p"
+        recovery_target_timeline: "latest"
         statement_timeout: 5000
         lock_timeout: 2000
         idle_in_transaction_session_timeout: 60000

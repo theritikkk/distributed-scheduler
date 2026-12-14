@@ -107,12 +107,14 @@ resource "aws_security_group" "nodes" {
     cidr_blocks = [data.aws_vpc.default.cidr_block]
   }
 
+  # Plain HTTP to HAProxy is VPC-only. Clients must use the per-node nginx
+  # TLS listener (:8443), which proxies to this port over the private network.
   ingress {
-    description = "API clients through the per-node HAProxy"
+    description = "In-VPC API health checks and nginx upstream"
     from_port   = 8080
     to_port     = 8080
     protocol    = "tcp"
-    cidr_blocks = [var.allowed_cidr]
+    cidr_blocks = [data.aws_vpc.default.cidr_block]
   }
 
   egress {
@@ -127,7 +129,7 @@ resource "aws_security_group" "nodes" {
 
 resource "aws_security_group" "node1_operator" {
   name        = "${var.name}-node1-operator"
-  description = "Operator access to the API load balancer, monitoring, and RabbitMQ management on node1"
+  description = "Operator access to monitoring, Alertmanager, and RabbitMQ management on node1"
   vpc_id      = data.aws_vpc.default.id
 
   dynamic "ingress" {
@@ -149,6 +151,57 @@ resource "aws_security_group" "node1_operator" {
   }
 
   tags = merge(local.tags, { Name = "${var.name}-node1-operator" })
+}
+
+data "aws_ip_ranges" "route53_health_checks" {
+  services = ["route53_healthchecks"]
+}
+
+# Every node runs nginx, so every node needs the client-facing HTTP/HTTPS
+# ports. Restricting this to node1 made the load balancer a single point of
+# failure; DNS or a managed LB can now target all three nodes.
+resource "aws_security_group" "edge" {
+  name        = "${var.name}-edge"
+  description = "Client access to the per-node nginx TLS entry points"
+  vpc_id      = data.aws_vpc.default.id
+
+  ingress {
+    description = "HTTP health check and HTTPS redirect"
+    from_port   = 8081
+    to_port     = 8081
+    protocol    = "tcp"
+    cidr_blocks = [var.allowed_cidr]
+  }
+
+  # Route53 health checks originate from AWS-owned ranges, not the operator
+  # CIDR. Without these rules every multivalue record would be marked unhealthy.
+  dynamic "ingress" {
+    for_each = local.enable_dns ? toset(data.aws_ip_ranges.route53_health_checks.cidr_blocks) : toset([])
+    content {
+      description = "Route53 health check"
+      from_port   = 8081
+      to_port     = 8081
+      protocol    = "tcp"
+      cidr_blocks = [ingress.value]
+    }
+  }
+
+  ingress {
+    description = "HTTPS API"
+    from_port   = 8443
+    to_port     = 8443
+    protocol    = "tcp"
+    cidr_blocks = [var.allowed_cidr]
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = merge(local.tags, { Name = "${var.name}-edge" })
 }
 
 resource "aws_s3_bucket" "artifacts" {
@@ -183,7 +236,7 @@ resource "aws_instance" "node" {
   instance_type = var.instance_type
   subnet_id     = each.value.id
   vpc_security_group_ids = concat(
-    [aws_security_group.nodes.id],
+    [aws_security_group.nodes.id, aws_security_group.edge.id],
     each.key == "node1" ? [aws_security_group.node1_operator.id] : [],
   )
   iam_instance_profile        = aws_iam_instance_profile.instance.name

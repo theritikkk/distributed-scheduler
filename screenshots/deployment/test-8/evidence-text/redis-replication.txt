@@ -1,0 +1,15 @@
+# Replication
+role:master
+connected_slaves:2
+slave0:ip=172.31.2.16,port=6379,state=online,offset=1162288,lag=1
+slave1:ip=172.31.31.226,port=6379,state=online,offset=1162132,lag=1
+master_failover_state:no-failover
+master_replid:2fb6c1fd44df3c3dd7f211cb45f14df9d83420e7
+master_replid2:ffc2f5404fc658094be8b8b18849f594bbbcb494
+master_repl_offset:1162570
+second_repl_offset:753297
+repl_backlog_active:1
+repl_backlog_size:1048576
+repl_backlog_first_byte_offset:731086
+repl_backlog_histlen:431485
+

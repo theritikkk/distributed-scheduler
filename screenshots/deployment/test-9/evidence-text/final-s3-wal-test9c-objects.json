@@ -1,0 +1,226 @@
+{
+    "Contents": [
+        {
+            "Key": "wal-test9c/backup_reservations/basebackups_005/base_000000010000000000000005.json",
+            "LastModified": "2026-12-14T13:56:38+00:00",
+            "ETag": "\"bea2b3e00fb731eba81dbb40ecdc7a04\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 109,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/basebackups_005/base_000000010000000000000005/files_metadata.json",
+            "LastModified": "2026-12-14T13:56:39+00:00",
+            "ETag": "\"63f16da923fd6b9a9b1602e677bcc5e2\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 246862,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/basebackups_005/base_000000010000000000000005/metadata.json",
+            "LastModified": "2026-12-14T13:56:39+00:00",
+            "ETag": "\"72020f864be1d79a681580e87e6f4ec6\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 396,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/basebackups_005/base_000000010000000000000005/tar_partitions/backup_label.tar.lz4",
+            "LastModified": "2026-12-14T13:56:39+00:00",
+            "ETag": "\"24cb0e6c1e611c03e54d0e5ea8bc3035\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 373,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/basebackups_005/base_000000010000000000000005/tar_partitions/part_001.tar.lz4",
+            "LastModified": "2026-12-14T13:56:38+00:00",
+            "ETag": "\"ac3eb20f22719608e26fe4c3baa5894f\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 5871191,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/basebackups_005/base_000000010000000000000005/tar_partitions/pg_control.tar.lz4",
+            "LastModified": "2026-12-14T13:56:38+00:00",
+            "ETag": "\"e0a00749c99340a760d9acb0e89ccebd\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 388,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/basebackups_005/base_000000010000000000000005_backup_stop_sentinel.json",
+            "LastModified": "2026-12-14T13:56:40+00:00",
+            "ETag": "\"09057b7214085ad4cda2e02765cc1446\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 524,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/wal_005/000000010000000000000001.lz4",
+            "LastModified": "2026-12-14T13:54:18+00:00",
+            "ETag": "\"594c8104e75c4d310221a7b991081dbf\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 3547411,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/wal_005/000000010000000000000002.00000028.backup.lz4",
+            "LastModified": "2026-12-14T13:55:50+00:00",
+            "ETag": "\"e00b875664b7a1f0cde6c069ffcdb1a3\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 245,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/wal_005/000000010000000000000002.00000110.backup.lz4",
+            "LastModified": "2026-12-14T13:55:50+00:00",
+            "ETag": "\"0ea27b13823fd62b4b1a6c8a608d4944\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 251,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/wal_005/000000010000000000000002.lz4",
+            "LastModified": "2026-12-14T13:55:50+00:00",
+            "ETag": "\"c8a1238fcaaeb8ed971aaaac8b0d6816\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 66174,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/wal_005/000000010000000000000003.lz4",
+            "LastModified": "2026-12-14T13:55:50+00:00",
+            "ETag": "\"81fb64f10946bf87b05bb7e1f6924ff6\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 66001,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/wal_005/000000010000000000000004.lz4",
+            "LastModified": "2026-12-14T13:56:38+00:00",
+            "ETag": "\"c442e23991c12c699683d994e0fd185d\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 414045,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/wal_005/000000010000000000000005.00000028.backup.lz4",
+            "LastModified": "2026-12-14T13:56:38+00:00",
+            "ETag": "\"93ce0ca8a191c57a7bafd158117f80ef\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 259,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/wal_005/000000010000000000000005.lz4",
+            "LastModified": "2026-12-14T13:56:38+00:00",
+            "ETag": "\"64cc917888482ffb30cb4340d8020632\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 66108,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/wal_005/000000010000000000000006.lz4",
+            "LastModified": "2026-12-14T13:57:38+00:00",
+            "ETag": "\"13dec1eb2d411fabb48bad4108ec8485\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 232928,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/wal_005/000000010000000000000007.lz4",
+            "LastModified": "2026-12-14T13:58:38+00:00",
+            "ETag": "\"a8673ffbf6666125cadb6ffbde194589\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 81557,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/wal_005/000000010000000000000008.lz4",
+            "LastModified": "2026-12-14T13:58:49+00:00",
+            "ETag": "\"eacd6df472f873dffd5e96c45d7487fb\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 68251,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/wal_005/000000010000000000000009.lz4",
+            "LastModified": "2026-12-14T13:59:49+00:00",
+            "ETag": "\"6ad7d5c586ecbe01e849a829ea7859ff\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 78643,
+            "StorageClass": "STANDARD"
+        },
+        {
+            "Key": "wal-test9c/wal_005/00000002.history.lz4",
+            "LastModified": "2026-12-14T13:59:04+00:00",
+            "ETag": "\"b0a124f0244ecaf39513c79be43f763d\"",
+            "ChecksumAlgorithm": [
+                "CRC32"
+            ],
+            "ChecksumType": "FULL_OBJECT",
+            "Size": 60,
+            "StorageClass": "STANDARD"
+        }
+    ],
+    "RequestCharged": null,
+    "Prefix": "wal-test9c"
+}

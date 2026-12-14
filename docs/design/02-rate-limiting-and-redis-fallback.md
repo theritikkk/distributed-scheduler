@@ -1,6 +1,6 @@
 # Design 02 — Redis rate limiting with a local fail-safe fallback
 
-- **Status:** Proposed
+- **Status:** Implemented (Phase 4); opt-in, defaults to `RATE_LIMIT_ENABLED=false` and `RATE_LIMIT_MODE=observe`
 - **Date:** 2026-10-30
 - **Scope:** API admission control, per-user/global rate limits, Redis degradation
 - **Related:** [01 — Jitter](01-jitter-and-dispatch-time.md), [03 — Backpressure](03-coordinator-backpressure.md), [04 — Plan](04-implementation-plan.md)
@@ -365,7 +365,7 @@ export class LocalTokenBucket implements RateLimiter {
 For the fallback, size it to a fraction of the global limit:
 
 ```text
-LOCAL_FALLBACK_RPS = GLOBAL_ADMISSION_RPS / expected_max_replicas × 0.8
+LOCAL_FALLBACK_RPS = GLOBAL_INGRESS_RPS / expected_max_replicas × 0.8
 ```
 
 If the replica count is unknown, use a static conservative value from
@@ -755,7 +755,8 @@ RATE_LIMIT_FAILURE_WINDOW_MS=10000
 RATE_LIMIT_OPEN_MS=30000
 
 # Admission
-GLOBAL_TASK_ADMISSION_RPS=200
+GLOBAL_INGRESS_RPS=2000
+GLOBAL_INGRESS_BURST=4000
 LOCAL_FALLBACK_RPS=20
 DB_POOL_MAX=20
 DB_POOL_HIGH_WATERMARK=0.8
@@ -763,10 +764,11 @@ DB_POOL_MAX_WAITERS=5
 QUEUE_BACKLOG_HIGH=5000
 QUEUE_BACKLOG_LOW=1000
 
-# Per-route limits (example names; load from config)
+# Per-route limits
 RATE_LIMIT_LOGIN_PER_MIN=5
+RATE_LIMIT_LOGIN_BURST=2
 RATE_LIMIT_USER_TASKS_PER_MIN=60
-RATE_LIMIT_USER_REPLAY_PER_MIN=20
+RATE_LIMIT_USER_TASKS_BURST=10
 ```
 
 `RATE_LIMIT_MODE=observe` computes decisions and emits metrics but always allows the
@@ -844,7 +846,7 @@ Alerts:
 2. Ship the limiter modules and `RATE_LIMIT_MODE=observe`; no rejections.
 3. Validate decisions against real traffic for 1–2 days.
 4. Enable `enforce` for login first, then task creation, then reads.
-5. Calibrate `GLOBAL_TASK_ADMISSION_RPS` from load tests and DB capacity.
+5. Calibrate `GLOBAL_INGRESS_RPS` from load tests and DB capacity.
 6. Enable the local fallback and test it by killing Redis in staging.
 7. Add alerts and a runbook.
 

@@ -1,0 +1,1 @@
+2026-12-12 14:11:34   79876960 wal-g/v3.0.10/wal-g-pg-linux-amd64-static

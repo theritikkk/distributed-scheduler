@@ -1,0 +1,47 @@
+[
+  {
+    "metric": {
+      "__name__": "scheduler_ratelimit_allowed_total",
+      "instance": "172.31.32.222:3000",
+      "job": "api-gateway",
+      "node": "node1",
+      "scope": "global:ingress",
+      "source": "redis",
+      "topology": "ha"
+    },
+    "value": [
+      1797124696.098,
+      "1"
+    ]
+  },
+  {
+    "metric": {
+      "__name__": "scheduler_ratelimit_allowed_total",
+      "instance": "172.31.31.226:3000",
+      "job": "api-gateway",
+      "node": "node3",
+      "scope": "global:ingress",
+      "source": "redis",
+      "topology": "ha"
+    },
+    "value": [
+      1797124696.098,
+      "1"
+    ]
+  },
+  {
+    "metric": {
+      "__name__": "scheduler_ratelimit_allowed_total",
+      "instance": "172.31.31.226:3000",
+      "job": "api-gateway",
+      "node": "node3",
+      "scope": "user:tasks",
+      "source": "redis",
+      "topology": "ha"
+    },
+    "value": [
+      1797124696.098,
+      "1"
+    ]
+  }
+]

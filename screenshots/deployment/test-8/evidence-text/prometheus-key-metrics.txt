@@ -1,0 +1,36 @@
+=== PITR last attempt success
+query: scheduler_pitr_last_attempt_success
+{'__name__': 'scheduler_pitr_last_attempt_success', 'exported_topology': 'ha', 'instance': '172.31.2.16:9100', 'job': 'node', 'node': 'node2', 'topology': 'ha'} => 0
+{'__name__': 'scheduler_pitr_last_attempt_success', 'exported_topology': 'ha', 'instance': '172.31.31.226:9100', 'job': 'node', 'node': 'node3', 'topology': 'ha'} => 1
+{'__name__': 'scheduler_pitr_last_attempt_success', 'exported_topology': 'ha', 'instance': '172.31.32.222:9100', 'job': 'node', 'node': 'node1', 'topology': 'ha'} => 1
+
+=== PITR primary flag
+query: scheduler_pitr_is_primary
+{'__name__': 'scheduler_pitr_is_primary', 'exported_topology': 'ha', 'instance': '172.31.2.16:9100', 'job': 'node', 'node': 'node2', 'topology': 'ha'} => 0
+{'__name__': 'scheduler_pitr_is_primary', 'exported_topology': 'ha', 'instance': '172.31.31.226:9100', 'job': 'node', 'node': 'node3', 'topology': 'ha'} => 0
+{'__name__': 'scheduler_pitr_is_primary', 'exported_topology': 'ha', 'instance': '172.31.32.222:9100', 'job': 'node', 'node': 'node1', 'topology': 'ha'} => 1
+
+=== PITR last success timestamp
+query: scheduler_pitr_last_success_timestamp_seconds
+{'__name__': 'scheduler_pitr_last_success_timestamp_seconds', 'exported_topology': 'ha', 'instance': '172.31.2.16:9100', 'job': 'node', 'node': 'node2', 'topology': 'ha'} => 0
+{'__name__': 'scheduler_pitr_last_success_timestamp_seconds', 'exported_topology': 'ha', 'instance': '172.31.31.226:9100', 'job': 'node', 'node': 'node3', 'topology': 'ha'} => 0
+{'__name__': 'scheduler_pitr_last_success_timestamp_seconds', 'exported_topology': 'ha', 'instance': '172.31.32.222:9100', 'job': 'node', 'node': 'node1', 'topology': 'ha'} => 1797065127
+
+=== WAL archive failures (since startup)
+query: scheduler_wal_archive_failed_total
+{'__name__': 'scheduler_wal_archive_failed_total', 'exported_topology': 'ha', 'instance': '172.31.2.16:9100', 'job': 'node', 'node': 'node2', 'topology': 'ha'} => 0
+{'__name__': 'scheduler_wal_archive_failed_total', 'exported_topology': 'ha', 'instance': '172.31.31.226:9100', 'job': 'node', 'node': 'node3', 'topology': 'ha'} => 0
+{'__name__': 'scheduler_wal_archive_failed_total', 'exported_topology': 'ha', 'instance': '172.31.32.222:9100', 'job': 'node', 'node': 'node1', 'topology': 'ha'} => 0
+
+=== Scrape targets up
+query: sum(up)
+{} => 35
+
+=== Scrape target count
+query: count(up)
+{} => 35
+
+=== Firing alerts
+query: ALERTS{alertstate="firing"}
+{'__name__': 'ALERTS', 'alertname': 'CoordinatorConsumerReconnects', 'alertstate': 'firing', 'severity': 'warning'} => 1
+

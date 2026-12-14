@@ -1,0 +1,54 @@
+==== cluster
+cluster_state:ok
+cluster_slots_assigned:16384
+cluster_slots_ok:16384
+cluster_slots_pfail:0
+cluster_slots_fail:0
+cluster_known_nodes:6
+cluster_size:3
+cluster_current_epoch:6
+cluster_my_epoch:1
+cluster_stats_messages_ping_sent:511
+cluster_stats_messages_pong_sent:502
+cluster_stats_messages_sent:1013
+cluster_stats_messages_ping_received:497
+cluster_stats_messages_pong_received:511
+cluster_stats_messages_meet_received:5
+cluster_stats_messages_received:1013
+total_cluster_links_buffer_limit_exceeded:0
+==== nodes
+eb7918b5c4fc64f0765d784b489da253e6843e36 172.31.25.67:7002@17002 slave cc68db980bc9f330e2ffcff5d329ab54572bf46c 0 1797125639000 2 connected
+fc4e31bc8630ae459a875c089ba358a0f73acca6 172.31.25.67:7001@17001 master - 0 1797125640542 3 connected 10923-16383
+3d7378e18f88cb0ee3d3192f7b74a93b6e02c814 172.31.34.1:7002@17002 slave fc4e31bc8630ae459a875c089ba358a0f73acca6 0 1797125640137 3 connected
+20594406e804811a682023832384d97e587ce080 172.31.34.1:7001@17001 myself,master - 0 0 1 connected 0-5460
+cc68db980bc9f330e2ffcff5d329ab54572bf46c 172.31.1.7:7001@17001 master - 0 1797125638528 2 connected 5461-10922
+5fbed440e66c1574584393e9a9a17136c47863d7 172.31.1.7:7002@17002 slave 20594406e804811a682023832384d97e587ce080 0 1797125639131 1 connected
+==== containers
+scheduler-ha-data-nginx-exporter-1 Up 25 seconds
+scheduler-ha-data-nginx-1 Up 25 seconds
+scheduler-ha-app-promtail-1 Up About a minute
+scheduler-ha-app-grafana-1 Up About a minute
+scheduler-ha-app-alertmanager-1 Up About a minute (healthy)
+scheduler-ha-app-coordinator-1 Up About a minute
+scheduler-ha-app-api-gateway-1 Up About a minute
+worker-2 Up About a minute
+worker-1 Up About a minute
+worker-3 Up About a minute
+scheduler-ha-app-loki-1 Up About a minute
+scheduler-ha-app-prometheus-1 Up About a minute
+scheduler-ha-data-rabbitmq-exporter-1 Up 3 minutes (healthy)
+scheduler-ha-data-pgbouncer-exporter-1 Up 4 minutes
+scheduler-ha-data-pgbouncer-1 Up 5 minutes (healthy)
+scheduler-ha-data-haproxy-1 Up 5 minutes
+scheduler-ha-data-patroni-1 Up 5 minutes
+scheduler-ha-data-rabbitmq-1 Up 5 minutes (healthy)
+scheduler-ha-data-redis-cluster-1-1 Up 5 minutes
+scheduler-ha-data-redis-cluster-2-1 Up 5 minutes
+scheduler-ha-data-etcd-1 Up 5 minutes (healthy)
+scheduler-ha-data-node-exporter-1 Up 5 minutes
+scheduler-ha-data-redis-exporter-1 Up 5 minutes
+==== app-redis-env
+cluster
+172.31.34.1:7001,172.31.1.7:7001,172.31.25.67:7001
+true
+observe

@@ -1,0 +1,10 @@
+{
+  "timestamp": "2026-12-12T08:59:21.475065+00:00",
+  "latest_backup": "base_00000003000000000000002E",
+  "target_time": "end-of-wal",
+  "restore_seconds": 7,
+  "task_rows": 0,
+  "public_tables": 13,
+  "status": "promoted"
+}
+

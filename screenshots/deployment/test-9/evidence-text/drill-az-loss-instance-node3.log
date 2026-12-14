@@ -1,0 +1,16 @@
+==> az-loss-instance-node3
+    started: 2026-12-13T01:18:27Z
+    log:     /Users/ritikraj/Documents/GitHub/distributed-scheduler/deploy/ha-lab/drills/results/az-loss-instance-node3-20261213T011827Z.log
+    mode:     instance
+    target:   node3 (172.31.31.226, i-0917aea7b1190b16f)
+    observer: node1
+    survivor: node2
+==> checking the pre-drill steady state
+    node1 /ready is healthy
+    node2 /ready is healthy
+    node3 /ready is healthy
+    RabbitMQ running nodes: 3
+==> injecting the loss on node3 (instance)
+
+An error occurred (UnsupportedOperation) when calling the StopInstances operation: You can't stop the Spot Instance 'i-0917aea7b1190b16f' because it is associated with a one-time Spot Instance request. You can only stop Spot Instances associated with persistent Spot Instance requests.
+==> drill interrupted; restoring node3

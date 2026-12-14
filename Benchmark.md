@@ -206,9 +206,35 @@ verified from PostgreSQL `tasks` + `task_executions`, not from the submitter.
 | Execution duration avg / max (claim → complete) | **3047.28 / 5630.73 ms** |
 | Worker distribution | **29–32 tasks per worker** across all 10 |
 
-The AWS HA lab remained destroyed, so this is **local E2E evidence, not an AWS
+The AWS HA lab was not running for this local capture (it was later re-provisioned
+for the separate 2026-11-12 drills), so this is **local E2E evidence, not an AWS
 benchmark**. Full screenshots, commands, and the machine-readable result are in
 [`screenshots/deployment/test-6/`](screenshots/deployment/test-6/README.md).
+
+---
+
+## v1.6.0 AWS HA re-validation (2026-11-12)
+
+A freshly provisioned three-node Spot `m7i-flex.large` lab across `ap-south-1a/b/c`
+ran four failover drills against the v1.6.0 code (migrations through `0013`). This is
+**failover-correctness evidence**, not a throughput benchmark: each drill streamed
+traffic through node1 nginx while a component was stopped.
+
+| Drill | Offered / accepted | Completed exactly once | RPO | RTO |
+|-------|--------------------|------------------------|-----|-----|
+| PostgreSQL primary loss | 720 / 720 | 720/720 | 0 (sync standby, 0 lag) | 1 s promotion; 5.28 s max client pause |
+| RabbitMQ queue-leader loss | 200 / 200 | 200/200 | 0 confirmed messages lost | 2 s election |
+| Redis master loss (`RATE_LIMIT_MODE=enforce`) | 720 / 720 | 720/720; 0 5xx, 0 network errors | Rate-limit counters ephemeral | Sentinel 5.95 s; proxy 6.96 s |
+| API + HAProxy node failure | 720 / 717 accepted | 717/717 | 0 accepted tasks lost | 3 client failures (one 15 s timeout, two 502s); API healthy in 48 s, HAProxy in 57 s |
+
+The same run reported 29/29 Prometheus targets up, 54 alert rules loaded, PgBouncer
+carrying all application traffic, and zero duplicate `(task_id, scheduled_for)` slots
+or duplicate active executions. The three API/HAProxy failures are the measured
+recovery window while nginx's passive health check waited for two upstream failures;
+they are not counted as accepted work.
+
+Full evidence: [`screenshots/deployment/test-7/`](screenshots/deployment/test-7/README.md).
+Drill log: [docs/runbooks/failover.md](docs/runbooks/failover.md#drill-log).
 
 ---
 

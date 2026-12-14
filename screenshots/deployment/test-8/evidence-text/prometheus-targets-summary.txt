@@ -1,0 +1,2 @@
+total=35 up=35 down=0
+jobs=api-gateway,coordinator,haproxy,nginx,node,patroni,pgbouncer,prometheus,rabbitmq,redis,worker

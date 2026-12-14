@@ -279,6 +279,15 @@ CONSUMER_ERRORS = Counter(
     ["consumer", "kind"],
 )
 
+# The due and result consumers use basic_get() pull loops. RabbitMQ therefore
+# reports zero consumers for those queues by design. This heartbeat is the
+# authoritative liveness signal for the pull loops.
+CONSUMER_LAST_SEEN = Gauge(
+    "scheduler_consumer_last_seen_timestamp_seconds",
+    "Unix timestamp of the last pull-loop iteration for each consumer",
+    ["coordinator_id", "consumer"],
+)
+
 DISPATCH_LATENCY = Histogram(
     "scheduler_dispatch_latency_seconds",
     "Time to apply one consumed message including commit/publish",

@@ -55,6 +55,12 @@ It's cron + a message queue + an API: **cron-as-a-service**, distributed and fau
    exposes its own metrics endpoint)
 ```
 
+This diagram is the default single-node Compose/free-tier demo. A separate
+three-node lab (`deploy/ha-lab/`) runs three API replicas and nine workers behind
+per-node HAProxy plus nginx, with Patroni PostgreSQL, quorum queues, Redis
+Sentinel, and PgBouncer across three availability zones. It is a validation lab,
+not a production deployment; see [HA.md](HA.md).
+
 ---
 
 ## Tech Stack
@@ -68,8 +74,10 @@ It's cron + a message queue + an API: **cron-as-a-service**, distributed and fau
 | Message broker | RabbitMQ 3 |
 | Metrics | Prometheus + Grafana |
 | Log aggregation | Loki + Promtail |
-| Alerting | Alertmanager |
-| Deployment | Docker Compose on AWS EC2 |
+| Alerting | Alertmanager (60 rules, PagerDuty/Slack env-driven routing) |
+| Deployment | Docker Compose on AWS EC2; separate three-node HA lab |
+| HA lab data plane | Patroni/etcd PostgreSQL 16.6, RabbitMQ quorum queues, Redis Sentinel, PgBouncer, HAProxy/nginx |
+| Optional accelerators | Redis read/idempotency caches, tenant quotas, sharded ingress, OTLP tracing, bounded archival |
 
 ---
 
@@ -104,7 +112,7 @@ Eight responsibilities running in parallel threads:
 - Background thread: sends the registration heartbeat to DB every 20 seconds.
 - Each slot consumes from `scheduler.tasks`, atomically claims the pending execution with a lease and attempt row, starts a lease-heartbeat thread, runs the command, and publishes a lease-guarded result to `scheduler.results`.
 - Uses a bounded `psycopg2.pool.ThreadedConnectionPool`; command output is capped by `MAX_OUTPUT_BYTES`.
-- On failure: updates the execution to `pending` with `next_attempt_at`, closes the attempt row, and commits a `task.retry` outbox event with an exponential ceiling plus jitter (`RETRY_JITTER_MODE`, default `full`). The timer poller republishes it when due. After `TASK_MAX_RETRIES` failures, routes to `scheduler.tasks.dlq`.
+- On failure: updates the execution to `pending` with `next_attempt_at`, closes the attempt row, and commits a `task.retry` outbox event with an exponential ceiling plus jitter (`RETRY_JITTER_MODE`, default `full`). The timer poller republishes it when due. After the initial attempt plus `TASK_MAX_RETRIES` retries, routes to `scheduler.tasks.dlq`.
 - Each worker exposes its own Prometheus metrics endpoint (ports 9101–9110) so Grafana can show per-replica utilization.
 
 ### RabbitMQ
@@ -125,7 +133,8 @@ All queues are durable with persistent messages — tasks survive broker and wor
 - **Prometheus** scrapes API gateway, coordinator, all 10 workers, and rabbitmq-exporter every 15s.
 - **Grafana** has two pre-provisioned datasources (Prometheus and Loki) and the Distributed Scheduler v2 dashboard auto-loads on startup.
 - **Promtail** uses Docker socket discovery to collect logs from every container automatically and ships them to Loki with `service`, `container`, and `stream` labels.
-- **Alertmanager** receives fired alerts from Prometheus. Configure Slack/email in `monitoring/alertmanager/alertmanager.yml`.
+- **Alertmanager** receives fired alerts from Prometheus. Critical alerts route to PagerDuty and warnings to Slack; credentials are expanded from the environment at startup.
+- The ruleset defines **60 rules**; HA-only rules use `topology="ha"` and cover Patroni, HAProxy, PgBouncer, Redis, nginx, and node-exporter. Other rules cover RabbitMQ alarms/partitions, pull-loop liveness, WAL-G backup/WAL archiving, and Phase 7 cache/quota/tracing/archival health.
 
 ---
 
@@ -140,6 +149,25 @@ All queues are durable with persistent messages — tasks survive broker and wor
 7. Coordinator applies the result only if the lease matches, updates `task_executions` and `tasks`, and closes the attempt. If recurring, it advances the next base slot from `scheduled_for` and reschedules.
 8. If the worker dies, the reaper returns the same execution to `pending` after lease expiry. A late stale result is rejected.
 9. Client calls `GET /api/v1/tasks/:id/executions` and the attempts endpoint to see the result, including `scheduled_for`, worker, and every attempt.
+
+---
+
+## Latest validation (2026-11-12)
+
+A freshly provisioned three-node AWS lab ran the v1.6.0 code through four live
+failover drills. This is **correctness evidence**, not a throughput benchmark:
+
+| Drill | Result |
+|-------|--------|
+| PostgreSQL primary loss | 720/720 tasks completed exactly once; RPO 0; 1 s promotion; 5.28 s max client pause |
+| RabbitMQ queue-leader loss | 200/200 backlog completed exactly once; 2 s election; 0 messages lost |
+| Redis master loss (enforce mode) | 0 5xx; Sentinel promoted in 5.95 s; proxy followed in 6.96 s; local fallback served limits |
+| API + HAProxy node failure | 717/720 accepted; all accepted completed exactly once; 3 failures during recovery |
+
+Also measured in the same run: **29/29 Prometheus targets up**, **54 alert rules**,
+migrations through `0013`, PgBouncer on all application traffic, and zero duplicate
+execution slots or duplicate active executions. The lab was destroyed after capture.
+See [screenshots/deployment/test-7](../screenshots/deployment/test-7/README.md).
 
 ---
 
@@ -170,7 +198,7 @@ distributed-scheduler/
 ├── monitoring/
 │   ├── prometheus.yml    Scrape config (all 10 workers listed)
 │   ├── prometheus/
-│   │   └── alerts.yml    26 alert rules
+│   │   └── alerts.yml    60 alert rules
 │   ├── grafana/
 │   │   ├── provisioning/ Datasources + dashboard provider
 │   │   └── dashboards/   scheduler-overview.json (v2)
@@ -179,6 +207,9 @@ distributed-scheduler/
 │   └── alertmanager/     alertmanager.yml
 ├── docs/                 Architecture, demo guide, API spec, runbooks,
 │                         versioned evolution, and internals diagrams
+├── deploy/free-tier/     Terraform + SSM single-node demo
+├── deploy/ha-lab/        Three-node cross-AZ HA lab with Patroni, quorum queues,
+│                         Redis Sentinel, PgBouncer, HAProxy, and nginx
 ├── docker-compose.yml
 └── .env.example
 ```

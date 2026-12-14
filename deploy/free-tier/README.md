@@ -45,15 +45,17 @@ needed for `terraform destroy`; keep it out of git.
 
 ## Screenshots and benchmark
 
-[`screenshots/`](screenshots/README.md) carries the latest v1.6.0 evidence:
-API, PostgreSQL (including the Phase 7 schema), coordinator, worker, RabbitMQ,
-Prometheus, Grafana, both architecture diagrams, and a 300-task burst
+[`screenshots/deployment/test-6/`](../../screenshots/deployment/test-6/README.md) carries the latest v1.6.0 local
+evidence: API, PostgreSQL (including the Phase 7 schema), coordinator, worker,
+RabbitMQ, Prometheus, Grafana, both architecture diagrams, and a 300-task burst
 benchmark (300/300 completed, 0 failures, 163.1 req/s submission, 17.4 s
-drain across ten workers).
+drain across ten workers). The separate AWS HA drills are in
+[`screenshots/deployment/test-7/`](../../screenshots/deployment/test-7/README.md).
 
 These captures are from the **local Docker Compose E2E stack**, not from the
-AWS instance. The AWS lab was not re-provisioned for this evidence run, so do
-not present them as an AWS deployment.
+AWS instance. The AWS lab was not running for this capture (it was later
+re-provisioned for the separate 2026-11-12 test-7 drills), so do not present
+them as an AWS deployment.
 
 ## Cost warning
 

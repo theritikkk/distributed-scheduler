@@ -1,6 +1,6 @@
 # Design 03 — Coordinator queue-depth backpressure
 
-- **Status:** Proposed
+- **Status:** Implemented (Phase 5); observe by default (`BACKPRESSURE_MODE=observe`)
 - **Date:** 2026-10-30
 - **Scope:** Due consumer, result consumer, reconciliation, dispatch pacing, DB pool protection
 - **Related:** [01 — Jitter](01-jitter-and-dispatch-time.md), [02 — Rate limiting](02-rate-limiting-and-redis-fallback.md), [04 — Plan](04-implementation-plan.md)

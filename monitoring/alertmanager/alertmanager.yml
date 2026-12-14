@@ -1,3 +1,16 @@
+# Alertmanager routing template.
+#
+# monitoring/alertmanager/entrypoint.sh substitutes these placeholders at
+# container start and writes /tmp/alertmanager.yml. Set:
+#   PAGERDUTY_ROUTING_KEY   PagerDuty Events API v2 integration key
+#   SLACK_WEBHOOK_URL       Slack incoming webhook
+#   SLACK_CHANNEL           e.g. #alerts
+#   ALERTMANAGER_DEFAULT_WEBHOOK  fallback receiver / local test sink
+#
+# The repository defaults point at a local sink and a non-routable PagerDuty
+# key so the config validates without production secrets. Replace them before
+# relying on paging.
+
 global:
   resolve_timeout: 5m
 
@@ -8,9 +21,39 @@ route:
   group_interval: 5m
   repeat_interval: 4h
 
+  routes:
+    - matchers: ['severity="critical"']
+      receiver: pagerduty
+    - matchers: ['severity="warning"']
+      receiver: slack
+
 receivers:
   - name: default
-    # Wire email/Slack/PagerDuty here for production, e.g.:
-    # slack_configs:
-    #   - api_url: 'https://hooks.slack.com/services/...'
-    #     channel: '#alerts'
+    webhook_configs:
+      - url: ${ALERTMANAGER_DEFAULT_WEBHOOK}
+        send_resolved: true
+
+  - name: pagerduty
+    pagerduty_configs:
+      - routing_key: ${PAGERDUTY_ROUTING_KEY}
+        severity: '{{ .CommonLabels.severity }}'
+        description: '{{ .CommonAnnotations.summary }}'
+        details:
+          description: '{{ .CommonAnnotations.description }}'
+          runbook: '{{ .CommonAnnotations.runbook_url }}'
+        send_resolved: true
+
+  - name: slack
+    slack_configs:
+      - api_url: ${SLACK_WEBHOOK_URL}
+        channel: '${SLACK_CHANNEL}'
+        send_resolved: true
+        title: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}'
+        text: '{{ .CommonAnnotations.summary }}\n{{ .CommonAnnotations.description }}'
+
+# A critical version of an alert suppresses the warning version for the same
+# alertname/instance/job while the critical alert is firing.
+inhibit_rules:
+  - source_matchers: ['severity="critical"']
+    target_matchers: ['severity="warning"']
+    equal: ['alertname', 'instance', 'job']

@@ -1,0 +1,32 @@
+[
+    {
+        "Name": "scheduler-ha-lab-node3",
+        "InstanceId": "i-0917aea7b1190b16f",
+        "Type": "m7i-flex.large",
+        "AZ": "ap-south-1c",
+        "PrivateIp": "172.31.31.226",
+        "PublicIp": "13.235.58.88",
+        "LaunchTime": "2026-12-12T07:58:03+00:00",
+        "State": "running"
+    },
+    {
+        "Name": "scheduler-ha-lab-node1",
+        "InstanceId": "i-02bf83ac32d92cc4a",
+        "Type": "m7i-flex.large",
+        "AZ": "ap-south-1a",
+        "PrivateIp": "172.31.32.222",
+        "PublicIp": "13.126.200.233",
+        "LaunchTime": "2026-12-12T07:58:03+00:00",
+        "State": "running"
+    },
+    {
+        "Name": "scheduler-ha-lab-node2",
+        "InstanceId": "i-08361bf1effcaa74b",
+        "Type": "m7i-flex.large",
+        "AZ": "ap-south-1b",
+        "PrivateIp": "172.31.2.16",
+        "PublicIp": "15.252.136.53",
+        "LaunchTime": "2026-12-12T07:58:03+00:00",
+        "State": "running"
+    }
+]

@@ -80,7 +80,7 @@ The API also talks to Redis for optional shared rate-limit buckets and Phase 7 r
 
 **Idempotent result handling** — result updates require the matching execution lease and only apply when `completed_at IS NULL`, so duplicate deliveries and stale results do not double-advance task state. Delivery is at-least-once; shell command side effects themselves are not guaranteed exactly-once.
 
-**Jittered retry backoff with DLQ** — failed tasks set `next_attempt_at` and commit a `task.retry` outbox event with an exponential ceiling (base 5s, max 5min) plus full jitter. The relay materializes it into `scheduled_events`; the poller republishes the stored worker message when due. `RETRY_JITTER_MODE=full|equal|none` controls the spread. After `TASK_MAX_RETRIES` attempts the message routes to `scheduler.tasks.dlq` for inspection.
+**Jittered retry backoff with DLQ** — failed tasks set `next_attempt_at` and commit a `task.retry` outbox event with an exponential ceiling (base 5s, max 5min) plus full jitter. The relay materializes it into `scheduled_events`; the poller republishes the stored worker message when due. `RETRY_JITTER_MODE=full|equal|none` controls the spread. After the initial attempt plus `TASK_MAX_RETRIES` retries, the message routes to `scheduler.tasks.dlq` for inspection.
 
 **Layered overload protection** — the API can enforce global, login, and per-user token buckets in Redis with a smaller local fallback and a circuit breaker. Admission control rejects task creation with 503/429 when the DB pool or task queue is saturated. The coordinator samples queue depth and DB utilization with hysteresis and can pause due/result/outbox/reconciliation consumers in `enforce` mode while keeping heartbeats alive. Both features default to off/observe and are one env change away from rollback.
 
@@ -92,17 +92,17 @@ The API also talks to Redis for optional shared rate-limit buckets and Phase 7 r
 
 | Component | Tech | Role |
 |-----------|------|------|
-| **API Gateway** | Node.js, Express, TypeScript | REST API for task CRUD and auth. JWT authentication, rate limiting (10,000 req/15min), input validation. Exposes `/metrics` for Prometheus. |
+| **API Gateway** | Node.js, Express, TypeScript | REST API for task CRUD and auth. JWT authentication, optional layered Redis rate limiting (the legacy 10,000 req/15min window is retained for compatibility), input validation. Exposes `/metrics` for Prometheus. |
 | **Coordinator** | Python | Runs the outbox relay and DB-timer poller, consumes `scheduler.due`, creates `task_executions`, and dispatches to `scheduler.tasks`. Consumes `scheduler.results` and applies lease-guarded updates. Runs slow reconciliation, the execution reaper, and worker heartbeat checking in background threads. Exposes metrics on `:9090`. |
 | **Worker** | Python | 10 named replicas (`worker-1` … `worker-10`). Each registers in DB, sends heartbeats, claims executions with leases, heartbeats long-running commands, retries with backoff, and exposes independent metrics on its own port. |
 | **RabbitMQ** | RabbitMQ 3 | Durable queues and persistent messages. Decouples API/coordinator from workers. `RABBITMQ_QUEUE_TYPE=quorum` enables quorum queues on a multi-node cluster. |
 | **PostgreSQL** | PostgreSQL 15 | Source of truth for users, tasks, executions, worker registry, outbox, tenant quotas, and DB-backed timers. |
 | **Redis** | Redis / Redis Cluster | Optional shared rate-limit buckets plus short-lived Phase 7 read/quota caches. Never authoritative for task state. |
-| **Prometheus** | Prometheus | Scrapes all 10 worker replicas independently, plus API gateway, coordinator, and RabbitMQ every 15s. |
+| **Prometheus** | Prometheus | Scrapes all 10 worker replicas independently, plus API gateway, coordinator, and RabbitMQ every 15s. The HA lab adds Patroni, HAProxy, PgBouncer, Redis, nginx, and node-exporter scrape jobs. |
 | **Grafana** | Grafana | Pre-provisioned Prometheus and Loki datasources. Ships with the Distributed Scheduler v2 dashboard. |
 | **Loki** | Grafana Loki | Log aggregation backend. Receives logs from all containers via Promtail. 7-day retention. |
 | **Promtail** | Grafana Promtail | Docker socket discovery — tails every container's stdout/stderr and ships to Loki. |
-| **Alertmanager** | Prometheus Alertmanager | Routes fired alerts. Wire up Slack/email in `monitoring/alertmanager/alertmanager.yml`. |
+| **Alertmanager** | Prometheus Alertmanager | Routes critical alerts to PagerDuty and warnings to Slack. Credentials come from environment variables; see the alerting section below. |
 
 ---
 
@@ -519,12 +519,20 @@ All container logs (stdout/stderr)
 
 ### Alert rules (`monitoring/prometheus/alerts.yml`)
 
+The file defines **60 rules**. The table below highlights the core application and
+Phase 7 rules; the remaining rules cover outbox/timer backlog and failures, RabbitMQ
+memory/disk alarms, partitions and worker consumer presence, plus the HA-only set
+gated by `topology="ha"` (Patroni, HAProxy, PgBouncer, Redis, nginx, node-exporter).
+The table-view numbers in the historical test-7 evidence remain 54 rules / 29 targets
+because they describe that run, not the current tree.
+
 | Alert | Severity | Fires when |
 |-------|----------|-----------|
 | `ServiceTargetDown` | critical | A Prometheus scrape target is down for 2 min |
 | `TaskQueueBacklogHigh` | critical | `scheduler.tasks` depth > 1000 for 5 min |
 | `DLQMessagesPresent` | critical | Any message in DLQ for 1 min |
 | `WorkerConsumerDown` | critical | Zero workers connected for 2 min |
+| `RabbitMQQueueConsumersMissing` | critical | `scheduler.tasks` has zero broker consumers for 5 min; the due/result pull loops use the heartbeat alert instead |
 | `WorkerAckRateZero` | warning | Workers up but no acks in 5 min |
 | `HighTaskRetryRate` | warning | Retry rate > 0.5/s for 10 min |
 | `DLQGrowthRate` | warning | New DLQ messages over 5 min |
@@ -540,6 +548,7 @@ All container logs (stdout/stderr)
 | `CoordinatorBackpressurePaused` | warning | Coordinator paused for 10 min |
 | `CoordinatorBackpressureUnknown` | critical | Backpressure signals stale for 5 min |
 | `CoordinatorConsumerReconnects` | warning | More than 3 consumer reconnects in 10 min |
+| `CoordinatorConsumerLoopStalled` | critical | The due/result `basic_get()` pull loop has not iterated for 2 min |
 | `DueQueueBacklogHigh` | warning | `scheduler.due` depth > 500 for 5 min |
 | `CacheErrorRateHigh` | warning | Cache errors > 0.1/s for 10 min; the API fails open to PostgreSQL |
 | `CacheHitRatioLow` | warning | Hit ratio < 20% with meaningful traffic for 15 min |
@@ -549,15 +558,30 @@ All container logs (stdout/stderr)
 | `TraceExportErrors` | warning | OTLP span exports are failing; requests continue |
 | `ArchiveErrors` | warning | At least one archive cycle failed in the last hour |
 | `ArchiveLagHigh` | warning | Oldest live terminal row is older than 90 days |
+| `PitrBackupFailing` | critical | The current primary's last WAL-G base backup attempt failed |
+| `PitrBackupNeverSucceeded` | critical | No base backup has succeeded after 2 hours |
+| `PitrBackupStale` | critical | The newest successful base backup is older than 36 hours |
+| `WALArchiveStalled` | critical | The primary has not archived a WAL segment for 15 min, or has never archived one |
+| `WALArchiveFailures` | warning | `archive_command` failures increased in the last 15 min |
 
-To wire up Slack alerts, edit `monitoring/alertmanager/alertmanager.yml`:
+Alertmanager renders its config from the environment at container start
+(`monitoring/alertmanager/entrypoint.sh`); Alertmanager itself does not expand
+environment variables. Set these before starting the monitoring profile:
 
-```yaml
-receivers:
-  - name: default
-    slack_configs:
-      - api_url: 'https://hooks.slack.com/services/YOUR/WEBHOOK'
-        channel: '#alerts'
+```bash
+PAGERDUTY_ROUTING_KEY=...   # Events API v2 integration key
+SLACK_WEBHOOK_URL=...       # incoming webhook
+SLACK_CHANNEL=#alerts
+ALERTMANAGER_DEFAULT_WEBHOOK=http://127.0.0.1:9099/alerts
+```
+
+Critical alerts route to PagerDuty, warnings route to Slack, everything else falls
+back to the default webhook, and a critical alert inhibits its warning twin.
+Validate routing without sending a page:
+
+```bash
+make alertmanager-test
+make alert-test   # promtool unit tests for the consumer/PITR expressions
 ```
 
 ### Grafana dashboard
@@ -582,21 +606,33 @@ Panels: Active Workers · Queue Depth · DLQ Depth · RabbitMQ Connections · Wo
 The default Compose stack is intentionally single-node. A self-managed three-node lab
 (`deploy/ha-lab/`) provisions etcd + Patroni PostgreSQL 16.6, a 3-node RabbitMQ cluster
 with quorum queues, Redis master/replica with three Sentinels, per-node HAProxy, and
-per-node PgBouncer. The v1.4.0 drills passed there: PostgreSQL failed over with RPO 0 in
-~2.8 s, a RabbitMQ leader loss retained all 301 queued messages, and Redis failover fell
-back locally without a 5xx. v1.5.0 adds Redis Cluster support, quorum TTL/delivery
-limits, PgBouncer, a PITR design plus local restore drill, an nginx load balancer, and
-HA observability; those were validated locally/config-level, not in a re-provisioned AWS
-lab. It is still a lab, not production: Spot instances, a node1-only nginx endpoint, and
-no production S3 backup bucket. The validation lab was destroyed after the v1.4.0 drills
-to stop charges; redeploy it with [`deploy/ha-lab/`](deploy/ha-lab/README.md) to rerun
-them. Results are in [docs/HA.md](docs/HA.md#validated-lab-results-2026-11-06) and the
-[version record](docs/evolution/v1.5.0-data-plane-hardening.md). v1.6.0 then added
-default-off Phase 7 accelerators — read/idempotency caches, weighted tenant quotas,
-sharded ingress, W3C tracing, and bounded archival — validated locally against
-disposable PostgreSQL and the repository suites. See the
-[v1.6.0 record](docs/evolution/v1.6.0-optional-scaling.md) and the
-[Phase 7 internals](docs/internals/09-cache-quotas-tracing-archival.md).
+per-node PgBouncer. The v1.6.0 code was re-validated there on 2026-11-12: PostgreSQL
+primary loss completed 720/720 tasks with RPO 0 and a 1 s promotion, RabbitMQ
+queue-leader loss retained a 200-message backlog and completed it exactly once, Redis
+master loss produced 0 5xx with a 6.96 s proxy follow, and an API/HAProxy node drill
+accepted 717/720 requests with all accepted tasks completed. PgBouncer, nginx, quorum
+leader loss, and HA observability were all exercised in that AWS run. The earlier v1.4.0
+baseline (PostgreSQL RPO 0 in ~2.8 s, 301-message RabbitMQ backlog, Redis local fallback)
+is preserved separately in [docs/HA.md](docs/HA.md).
+
+It is still a lab, not production: Spot instances and a self-managed entry point
+instead of a managed load balancer. The current tree adds nginx TLS `:8443` on every
+node (HTTP `:8081` is health/redirect only), optional Route53 multivalue DNS, an
+S3-backed WAL-G PITR bucket with lifecycle and backup/archive alerts, PagerDuty/Slack
+Alertmanager routing, and a scoped AWS deployer role. These controls were measured on
+the live lab on 2026-12-12: PITR restored and promoted in 7 s, per-node TLS served 3/3
+endpoints, Redis Sentinel failed over in 10 s, a quorum network partition lost zero
+accepted messages with a 23 s minority window, and full node/AZ loss recovered
+PostgreSQL in 17 s, the API in 20 s, and RabbitMQ in 24 s. The lab was still running
+at capture; the report and raw logs are in
+[test-8 evidence](screenshots/deployment/test-8/README.md). Redis Cluster mode remains
+local-only. v1.6.0 also added default-off
+Phase 7 accelerators — read/idempotency caches, weighted tenant quotas, sharded ingress,
+W3C tracing, and bounded archival — validated locally against disposable PostgreSQL and
+the repository suites; they stayed off during the AWS re-validation. See the
+[v1.6.0 record](docs/evolution/v1.6.0-optional-scaling.md), the
+[Phase 7 internals](docs/internals/09-cache-quotas-tracing-archival.md), and the
+[test-7 evidence](screenshots/deployment/test-7/README.md).
 
 ### Querying logs in Grafana → Explore → Loki
 
@@ -699,7 +735,7 @@ distributed-scheduler/
 ├── scripts/                   # Migration and bootstrap tooling
 ├── monitoring/
 │   ├── prometheus.yml         # Scrape config
-│   ├── prometheus/alerts.yml  # 26 alert rules
+│   ├── prometheus/alerts.yml  # 60 alert rules
 │   ├── grafana/
 │   │   ├── provisioning/      # Datasources + dashboard provider
 │   │   └── dashboards/        # scheduler-overview.json
@@ -709,6 +745,8 @@ distributed-scheduler/
 ├── docs/                      # Architecture, API spec, runbooks, HA guide,
 │                              # versioned evolution, and internals diagrams
 ├── deploy/free-tier/          # Terraform + SSM single-node EC2 demo
+├── deploy/ha-lab/             # Three-node cross-AZ HA lab (Terraform + Compose)
+├── screenshots/deployment/    # test-6 local E2E and test-7 AWS HA evidence
 ├── docker-compose.yml
 ├── Makefile
 └── .env.example
@@ -722,11 +760,13 @@ See [Benchmark.md](Benchmark.md) for the load-test commands, the Phase 0 API sub
 
 The v1.6.0 local E2E burst in [Live Evidence](#live-evidence) completed **300/300** tasks (0 failures) at **163.1 req/s** submission, with a **17.4 s** drain after a shared due time across ten workers.
 
+The 2026-11-12 AWS HA re-validation is a failover-correctness run, not a throughput benchmark: 720/720 tasks through a PostgreSQL primary loss and 200/200 through a RabbitMQ queue-leader loss, both exactly once. Details: [Benchmark.md](Benchmark.md#v160-aws-ha-re-validation-2026-11-12).
+
 ---
 
 ## Live Evidence
 
-Captured on 2026-11-11 from the running local Docker Compose E2E stack on macOS. The AWS HA lab was not re-provisioned for this run, so these are **local evidence captures, not an AWS deployment or cloud benchmark**. The full write-up, environment, and reproduction commands are in [`screenshots/deployment/test-6/`](screenshots/deployment/test-6/README.md).
+Captured on 2026-11-11 from the running local Docker Compose E2E stack on macOS. The AWS HA lab was not running for this capture (it was later re-provisioned for the separate 2026-11-12 test-7 drills), so these are **local evidence captures, not an AWS deployment or cloud benchmark**. The full write-up, environment, and reproduction commands are in [`screenshots/deployment/test-6/`](screenshots/deployment/test-6/README.md).
 
 **300 one-time tasks, one shared due time, 10 worker replicas** — 300/300 completed, 0 failures, 163.1 req/s submission, submit p95 354 ms, drained 17.4 s after the due time. The broker spread work within 29–32 tasks per worker.
 
@@ -779,7 +819,7 @@ These are known gaps, not hidden guarantees:
 - Phase 7 caches, tenant quotas, tracing, and archival are opt-in and validated locally. The cache can serve a task representation up to `CACHE_TTL_SEC` old; execution pages are invalidated by generation, and task update/delete invalidates the task key. Quotas change admission only, not FIFO broker dispatch. Tracing drops spans if the OTLP collector is unavailable. Archival moves only terminal rows; it is not live-table partitioning, and no production S3 lifecycle policy is included.
 - The Phase 7 default tenant quota applies to every user without an enabled `tenant_quotas` row. Enabling `TENANT_QUOTAS_ENABLED` without reviewing those defaults can deny low-volume users earlier than expected; use `RATE_LIMIT_MODE=observe` first.
 - The coordinator DB gate bounds concurrent connections but is not a long-lived `psycopg_pool`; workers do use `psycopg2.pool.ThreadedConnectionPool`.
-- The free-tier EC2 demo and Docker Compose both run a single PostgreSQL and RabbitMQ instance. The HA lab is real but not production-grade: Spot instances, a node1-only nginx `:8081` endpoint instead of a managed load balancer, and no production S3 PITR backup bucket. PostgreSQL/PgBouncer failover, RabbitMQ queue-leader loss, Redis Sentinel failover, and nginx/API-node failure were re-run in AWS on 2026-11-12 ([test-7 evidence](screenshots/deployment/test-7/README.md)); Redis Cluster, quorum network partition, PITR, and full AZ loss remain locally validated only. See [the v1.5.0 record](docs/evolution/v1.5.0-data-plane-hardening.md).
+- The free-tier EC2 demo and Docker Compose both run a single PostgreSQL and RabbitMQ instance. The HA lab is real but not production-grade: Spot instances and a self-managed nginx/DNS entry point instead of a managed load balancer. Per-node nginx TLS `:8443`, S3-backed WAL-G PITR, a scoped AWS deployer role, and PagerDuty/Slack routing are implemented in the current tree. PostgreSQL/PgBouncer failover, RabbitMQ queue-leader loss, Redis Sentinel failover, and nginx/API-node failure were measured in AWS on 2026-11-12 ([test-7 evidence](screenshots/deployment/test-7/README.md)); Redis Cluster, a quorum network partition, PITR restore, per-node TLS, and full AZ loss have drill scripts but no AWS measurement from this tree. See [the failover runbook](docs/runbooks/failover.md#drill-log) and [the AWS access runbook](docs/runbooks/aws-access.md).
 - Workers execute the configured command with the container's environment and permissions. Command allow-listing, sandboxing, and resource limits are future work.
 - `database/init.sql` is the baseline schema; future schema changes must use `database/migrations/`.
 

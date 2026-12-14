@@ -6,7 +6,7 @@ This document explains the core design choices in the distributed scheduler — 
 
 ## System Overview
 
-The scheduler is split into independent services, all running on a single EC2 instance via Docker Compose:
+The scheduler is split into independent services. The default demo runs them on a single EC2 instance via Docker Compose; the separate `deploy/ha-lab/` topology spreads the data plane across three availability zones (see [HA.md](HA.md)). The service list below is the default Compose stack:
 
 | Service | Language | Role |
 |---------|----------|------|
@@ -22,6 +22,14 @@ The scheduler is split into independent services, all running on a single EC2 in
 | `promtail` | Grafana Promtail | Collects container logs via Docker socket |
 | `alertmanager` | Prometheus Alertmanager | Alert routing |
 | `rabbitmq-exporter` | kbudde/rabbitmq-exporter | Exposes RabbitMQ queue metrics to Prometheus |
+
+The HA lab replaces the single PostgreSQL/RabbitMQ/Redis instances with Patroni + etcd
+PostgreSQL 16.6 (sync standby and async replica), a three-node RabbitMQ cluster with
+quorum queues, Redis master/replica + three Sentinels (or optional six-node Cluster),
+per-node PgBouncer (`:6432`), per-node HAProxy, and nginx TLS `:8443` on every node with
+HTTP health/redirect on `:8081`. API replicas and workers are stateless; all correctness
+state still lives in PostgreSQL. The validated results are in [HA.md](HA.md) and the
+[test-7 evidence](../screenshots/deployment/test-7/README.md).
 
 ---
 
@@ -112,7 +120,7 @@ RabbitMQ specifically was chosen for its mature AMQP support, dead-letter exchan
 
 On failure, the worker updates the same execution to `pending`, clears the lease, sets `next_attempt_at = NOW() + backoff`, closes the current attempt row, and inserts a `task.retry` outbox row in the same transaction. The relay materializes it as a `scheduled_events` row (`kind=retry`, `available_at=retryAt`). The timer poller publishes the stored worker message to `scheduler.tasks` when due; no per-message TTL is involved. If a duplicate task message arrives before `next_attempt_at`, the worker acks it because the retry is already durable in PostgreSQL.
 
-After `TASK_MAX_RETRIES` (default 3) failures, the worker commits `task.dead_letter` and `task.result` outbox rows in one transaction before acking. The relay routes the former to `scheduler.tasks.dlq` via `scheduler.dlx` and the latter to `scheduler.results`. The durable attempt count in PostgreSQL is authoritative. This prevents infinite retry loops and isolates poison messages for inspection.
+After the initial attempt plus `TASK_MAX_RETRIES` (default 3) failures, the worker commits `task.dead_letter` and `task.result` outbox rows in one transaction before acking. The relay routes the former to `scheduler.tasks.dlq` via `scheduler.dlx` and the latter to `scheduler.results`. The durable attempt count in PostgreSQL is authoritative. This prevents infinite retry loops and isolates poison messages for inspection.
 
 ```
 scheduler.tasks
@@ -177,6 +185,33 @@ Set `OUTBOX_ENABLED=false` in all services to roll back to direct publisher-conf
 
 ---
 
+## Optional Phase 7 Accelerators
+
+PostgreSQL remains authoritative; the Phase 7 features are default-off and fail open:
+
+- **Read cache** — short-TTL Redis cache for task reads and paginated execution history.
+  Updates/deletes invalidate the task key and bump a per-task generation, so execution
+  pages become unreachable without a key scan.
+- **Idempotency-response cache** — caches completed `Idempotency-Key` responses with the
+  canonical request hash. The durable `idempotency_keys` row is still written in the task
+  transaction; a cache miss falls back to PostgreSQL.
+- **Weighted tenant quotas** — `tenant_quotas` rows scale a tenant's admission rate and
+  burst (`base × weight`). Missing/disabled rows use configured defaults, never unlimited
+  access. Quotas affect admission only; the broker remains FIFO.
+- **Sharded global ingress limiter** — the global token bucket is split across
+  `GLOBAL_INGRESS_SHARDS` Redis keys (default 16) and routed by a hash of the client key,
+  reducing a single hot key/slot.
+- **W3C tracing** — `traceparent` rides the outbox and `scheduled_events` into the
+  coordinator and worker, so one trace spans API → timer delay → execution → result.
+- **Archival** — terminal executions/attempts and published/failed outbox rows are copied
+  to archive tables in bounded transactions. Live-table partitioning is deliberately not
+  used because the unique slot and active-execution indexes cannot be preserved unchanged
+  under a time partition key.
+
+The design and failure behavior are detailed in
+[internals/09](internals/09-cache-quotas-tracing-archival.md); the enablement order and
+rollback are in the [Phase 7 runbook](runbooks/phase7-scaling.md).
+
 ## Worker Design: Named Replicas
 
 The ten workers (`worker-1` … `worker-10`) are declared as separate named services in `docker-compose.yml` rather than using `deploy.replicas`. This was a deliberate choice for observability:
@@ -195,15 +230,14 @@ Each worker process runs up to eight consumer slots (`WORKER_CONCURRENCY`, defau
 
 ### Metrics
 
-Prometheus scrapes four jobs:
+The default Compose stack scrapes four job groups:
 
-- `api-gateway:3000/metrics` — HTTP request rates, latency
-- `coordinator:9090/metrics` — dispatch rates, reconciliation nudges, results applied, stale-lease rejections, executions reaped, idempotency keys cleaned, workers marked offline, applied jitter, schedule lag, dispatch delay, recurring drift, slot conflicts, queue depth, backpressure state, and consumer reconnects
 - `api-gateway:3000/metrics` — HTTP rates/latency, rate-limit decisions, fallback/circuit state, admission rejections, and DB pool utilization/waiters
+- `coordinator:9090/metrics` — dispatch rates, reconciliation nudges, results applied, stale-lease rejections, executions reaped, idempotency keys cleaned, workers marked offline, applied jitter, schedule lag, dispatch delay, recurring drift, slot conflicts, queue depth, backpressure state, and consumer reconnects
 - `worker-1:9100` … `worker-10:9100` — per-worker task starts, completions, acks, duration histogram, retry backoff, lease heartbeat failures/losses, DLQ count
 - `rabbitmq-exporter:9419` — queue depths and message rates per queue
 
-The worker metrics use a `worker_id` label so Grafana can break down utilization per replica.
+The worker metrics use a `worker_id` label so Grafana can break down utilization per replica. `monitoring/prometheus.ha.yml` adds Patroni (`:8008`), HAProxy (`:8404`), PgBouncer (`:9127`), Redis (`:9121`), nginx (`:9113`), and node-exporter (`:9100`) jobs. The 2026-11-12 AWS run reported 29/29 targets; the current tree adds the nginx and node-exporter targets, so the current HA job count is 11 and the historical target count is not rewritten.
 
 ### Logs
 
@@ -211,7 +245,9 @@ Promtail uses Docker socket discovery to collect logs from every container autom
 
 ### Alerts
 
-The 26 alert rules in `monitoring/prometheus/alerts.yml` cover target health, queue backlog, DLQ growth, worker consumer down, ack rate zero, high retry rate, high schedule lag, duplicate slot conflicts, recurring drift, lease reaping, stale-lease rejection, outbox backlog/lag/failures, DB timer lag/failures/backlog, rate-limit fallback/circuit state, admission rejections, DB saturation, coordinator backpressure pauses/stale signals, consumer reconnects, and due-queue backlog.
+The **60 rules** in `monitoring/prometheus/alerts.yml` cover target health, queue backlog, DLQ growth, worker consumer down, ack rate zero, high retry rate, high schedule lag, duplicate slot conflicts, recurring drift, lease reaping, stale-lease rejection, outbox backlog/lag/failures, DB timer lag/failures/backlog, rate-limit fallback/circuit state, admission rejections, DB saturation, coordinator backpressure pauses/stale signals, consumer reconnects, pull-loop liveness, due-queue backlog, RabbitMQ alarms/partitions, Patroni/HAProxy/PgBouncer/Redis/nginx HA signals, WAL-G backup/WAL archiving health, cache/quotas/tracing/archival health. HA-only selectors require `topology="ha"`, so the single-node stack does not match them.
+
+`RabbitMQQueueConsumersMissing` is intentionally scoped to `scheduler.tasks`: the coordinator drains `scheduler.due` and `scheduler.results` with `basic_get()` pull loops, which RabbitMQ reports as zero consumers by design. `CoordinatorConsumerLoopStalled` uses the application heartbeat `scheduler_consumer_last_seen_timestamp_seconds` instead.
 
 ---
 
@@ -219,7 +255,9 @@ The 26 alert rules in `monitoring/prometheus/alerts.yml` cover target health, qu
 
 - PostgreSQL and RabbitMQ AMQP port (5672) are not exposed to the host — `expose:` rather than `ports:`. Only the RabbitMQ management UI (15672) is optionally accessible.
 - Loki (3100) is internal only.
+- Client traffic reaches the HA lab through per-node nginx TLS on `:8443`; `:8081` is health/redirect only, and plaintext HAProxy `:8080` is restricted to the VPC. There is no public plaintext API path.
 - All secrets are loaded from `.env` via `env_file` — nothing is hardcoded in `docker-compose.yml`.
+- Deployments use a scoped, assumed IAM role; EC2 uses an instance profile, not static keys. Alertmanager credentials come from environment variables and are never committed.
 - API, coordinator, and worker configuration is validated at startup. Production requires explicit `DATABASE_URL`, `RABBITMQ_URL`, and a non-default `JWT_SECRET` of at least 32 characters.
 - JWT authentication on all task endpoints.
 - Grafana has login enabled by default (`GF_USERS_ALLOW_SIGN_UP: false`).
@@ -236,10 +274,34 @@ Workers execute the `command` string from `command_payload` as a shell subproces
 
 ---
 
+## High Availability (Lab)
+
+The HA lab was built to prove the failure behavior, not to claim production readiness:
+
+| Drill (2026-11-12) | Result | RPO | RTO |
+|---|---|---|---|
+| PostgreSQL primary loss | 720/720 tasks completed exactly once; node2 promoted, node1 stayed sync standby | 0 | 1 s to leader; 5.28 s max client pause |
+| RabbitMQ queue-leader loss | 200-message backlog retained and completed exactly once | 0 confirmed messages lost | 2 s election |
+| Redis master loss (enforce mode) | 0 5xx; circuit opened then closed; local fallback served limits | Rate-limit state is ephemeral | Sentinel 5.95 s; proxy 6.96 s |
+| API + HAProxy node failure | 717/720 accepted; all accepted tasks completed; 3 client failures during recovery | 0 accepted tasks lost | API 48 s; HAProxy 57 s |
+
+The lab uses Spot instances, self-managed Patroni/etcd, and per-node nginx TLS with an
+optional Route53 multivalue DNS name, so it is not a production deployment. Test-8
+measured PITR restore, per-node TLS, Redis Sentinel, a quorum network partition, and
+container-level AZ loss; test-9 measured Redis Cluster, whole-instance termination, real
+notification delivery, and a 15-minute soak with a mid-run failover. See
+[HA.md](HA.md), the [failover runbook](runbooks/failover.md), the
+[drill README](../deploy/ha-lab/drills/README.md), and the
+[test-9 evidence](../screenshots/deployment/test-9/README.md).
+
 ## Failure Scenarios
 
 | Failure | What happens |
 |---------|-------------|
+| PostgreSQL primary loss | Patroni promotes the synchronous standby; PgBouncer drops broken server connections and reconnects through HAProxy's `/primary` backends. Committed tasks, outbox rows, and timers survive. The 2026-11-12 drill completed 720/720 tasks with RPO 0. |
+| RabbitMQ node loss | Quorum leader election keeps the queue available while a majority survives. Confirmed messages are replicated; the 2026-11-12 drill retained and drained a 200-message backlog exactly once. |
+| Redis loss | The API circuit opens and falls back to a smaller per-replica local bucket; rate-limit state resets. The 2026-11-12 enforce-mode drill produced no 5xx, and the circuit closed after Redis returned. |
+| API/HAProxy node loss | HAProxy removes a dead API backend; nginx removes a dead node after `max_fails=2`. In-flight requests can fail during the detection window. The 2026-11-12 drill accepted 717/720 requests and completed all accepted work. |
 | Worker crashes mid-execution | Lease stops heartbeating. After expiry, the reaper returns the same execution to `pending` with a new attempt; no second execution is created. The stale result, if it later arrives, is rejected by lease mismatch. |
 | Broker restart | Durable queues and persistent messages preserve in-flight tasks. Future wakeups/retries are in PostgreSQL `scheduled_events`, so the timer poller and outbox relay redrain them; in quorum mode a single broker loss is tolerated. |
 | Coordinator restart | The outbox relay, timer poller, result consumer, and reaper resume from PostgreSQL. Pending timers remain scheduled; nothing depends on coordinator memory. |
@@ -259,5 +321,10 @@ Workers execute the `command` string from `command_payload` as a shell subproces
 - Reconciliation-based self-healing
 - Worker lifecycle tracking and heartbeat monitoring
 - Per-replica metrics and independent Prometheus scraping
-- Full observability stack: metrics, structured logs, alerting
-- Production deployment on AWS EC2 with Docker Compose
+- Full observability stack: metrics, structured logs, alerting (60 rules)
+- Multi-AZ HA lab: Patroni/etcd, quorum queues, Redis Sentinel or Cluster, PgBouncer, per-node nginx TLS/HAProxy
+- S3-backed WAL-G PITR with lifecycle retention and backup/archive alerts
+- Critical→PagerDuty and warning→Slack routing with config tests
+- Measured failover behavior (RPO/RTO) under live PostgreSQL, RabbitMQ, Redis, and API-node failures
+- Opt-in Phase 7 accelerators that fail open to PostgreSQL: cache, tenant quotas, tracing, archival
+- Production-style deployment on AWS EC2 with Docker Compose and SSM

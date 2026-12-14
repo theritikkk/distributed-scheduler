@@ -1,10 +1,10 @@
 # AWS HA Lab Evidence — Four Failover Drills (2026-11-12)
 
 Live evidence from the three-node AWS HA lab, captured on **2026-11-12** during
-the v1.6.0 Phase 7 validation run. Four drills were executed against the real
-cluster: PostgreSQL primary loss, RabbitMQ queue-leader loss with a retained
-backlog, Redis master loss with rate limiting enforced, and API/HAProxy node
-failure through the nginx entry point.
+the v1.6.0 AWS re-validation run (Phase 7 stayed off). Four drills were executed
+against the real cluster: PostgreSQL primary loss, RabbitMQ queue-leader loss with
+a retained backlog, Redis master loss with rate limiting enforced, and API/HAProxy
+node failure through the nginx entry point.
 
 > **This is AWS evidence.** Every number, log line, and screenshot in this
 > folder comes from the live `ap-south-1` lab. It is separate from
@@ -57,15 +57,15 @@ confirmed closed.
                           |
                  nginx :8081 (node1 only)
                           |
-        +-----------------+-----------------+
-        |                 |                 |
-   HAProxy :8080     HAProxy :8080     HAProxy :8080
-     node1             node2             node3
-        |                 |                 |
-   API :3000         API :3000         API :3000
-   PgBouncer         PgBouncer         PgBouncer
-        |                 |                 |
-        +-------- Patroni PostgreSQL 16.6 --+
+        +-----------------+------------------+
+        |                 |                  |
+   HAProxy :8080     HAProxy :8080      HAProxy :8080
+     node1             node2              node3
+        |                 |                  |
+   API :3000         API :3000          API :3000
+   PgBouncer         PgBouncer          PgBouncer
+        |                 |                  |
+        +-------- Patroni PostgreSQL 16.6 ---+
         |         (etcd, sync standby)       |
         +-------- RabbitMQ 3.13.7 quorum ----+
         |         (3 members per queue)      |

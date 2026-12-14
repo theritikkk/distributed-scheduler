@@ -7,7 +7,7 @@ unavailable, and it must not create a task without a wakeup. Two tables solve
 that:
 
 - `outbox` — events produced in the same transaction as a state change.
-- `scheduled_events` — future work materialized from the outbox, with a due time,
+- `scheduled_events` — future-dated work materialized from the outbox, with a due time,
   destination, deduplication key, and status.
 
 ```mermaid

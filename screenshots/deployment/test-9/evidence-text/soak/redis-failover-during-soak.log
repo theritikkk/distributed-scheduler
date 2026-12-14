@@ -1,0 +1,23 @@
+==> redis-failover
+    started: 2026-12-13T01:38:42Z
+    log:     /Users/ritikraj/Documents/GitHub/distributed-scheduler/deploy/ha-lab/drills/results/redis-failover-20261213T013842Z.log
+    mode:    cluster
+==> locating a Redis Cluster master
+    master:  172.31.25.67:7001 (node3, redis-cluster-1)
+    witness: node1
+    replica: 3d7378e18f88cb0ee3d3192f7b74a93b6e02c814
+==> killing the cluster master container
+==> waiting for the replica to be promoted
+    RTO:     9s
+==> restarting the old master
+==> waiting for all six nodes and the old master to rejoin as a replica
+==> verifying the API through node1 TLS
+    https://13.206.123.254:8443/ready is healthy
+
+Redis Cluster failover measured:
+  failed master: 172.31.25.67:7001 (node3)
+  RTO:           9s
+  cluster_state: ok, 16384 slots assigned, 6 nodes after rejoin
+  API ready through node1 TLS.
+
+Redis failover drill passed (cluster mode).

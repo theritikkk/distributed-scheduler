@@ -1,6 +1,6 @@
 # Implementation Plan — Reliability and Scale
 
-- **Status:** Phases 0–6 implemented and validated; Phase 7 implemented and locally validated; live AWS HA lab not re-provisioned
+- **Status:** Phases 0–6 implemented and validated; Phase 7 implemented and locally validated; the v1.6.0 code was re-validated in a fresh AWS HA lab on 2026-11-12 with Phase 7 off
 - **Date:** 2026-11-04
 - **Scope:** Idempotency, scheduling correctness, outbox, rate limiting, backpressure,
   concurrency, database/broker HA, optional Redis scaling
@@ -107,7 +107,7 @@ Phase 3 ────────▶ Phase 5
 Make it safe to ship schema and behavior changes: a migration runner, validated config,
 real tests in CI, and baseline metrics.
 
-> **Implementation status (2026-11-09): Phases 0–7 implemented; Phase 7 locally
+> **Implementation status (2026-11-12): Phases 0–7 implemented; Phase 7 locally
 > validated.** Migration
 > runner/bootstrap, validated config, API unit + PostgreSQL integration tests, Python
 > unit tests, CI lint/test/migration/coverage jobs, Prometheus scrape fixes, target-down
@@ -117,10 +117,11 @@ real tests in CI, and baseline metrics.
 > retry/idempotency paths use a fake AMQP channel. Phases 1 and 2 status blocks document
 > the migration/rollout details; Phases 3–7 status blocks follow their sections. Phase 6
 > is deployed in the three-node `deploy/ha-lab/` stack and passed the PostgreSQL,
-> RabbitMQ, Redis, and load-test drills; the single-node free-tier demo still passes the
-> timer/outbox path. Phase 7 adds opt-in caches, tenant quotas, sharded ingress, W3C
+> RabbitMQ, Redis, and load-test drills in v1.4.0; a fresh lab re-ran the v1.6.0 code on
+> 2026-11-12 and passed four failover drills. The single-node free-tier demo still passes
+> the timer/outbox path. Phase 7 adds opt-in caches, tenant quotas, sharded ingress, W3C
 > tracing, and archival; it was validated locally against disposable PostgreSQL and the
-> repository test suites, not by re-provisioning AWS.
+> repository test suites, and stayed off during the 2026-11-12 AWS run.
 
 ### Tasks
 
@@ -803,7 +804,8 @@ Tasks:
 - [x] Add PgBouncer (transaction pooling) in front of the primary; size pools per service.
       One pooler runs per node on `:6432`; services connect locally and PgBouncer follows
       HAProxy `/primary`. Transaction pooling, SCRAM, `DISCARD ALL`, and advisory locks
-      passed the local harness. Not yet re-run in AWS.
+      passed the local harness and then carried all application traffic in the
+      2026-11-12 AWS re-validation.
 - [x] Use transaction-scoped advisory locks (`pg_advisory_xact_lock`) where locking is
       needed; session-scoped locks are unsafe behind transaction pooling. (Outbox relay
       already does this.)
@@ -881,20 +883,36 @@ must be drained and deleted before the broker can be declared quorum-HA.
       declarations carry `x-message-ttl` and `x-delivery-limit`; changing them requires
       draining and recreating the queues.
 
-> Current status (2026-11-08): the v1.4.0 lab was deployed and validated in a
+> Current status (2026-11-12): the v1.4.0 lab was deployed and validated in a
 > self-managed three-node AWS lab (`deploy/ha-lab/`). Patroni PostgreSQL 16.6 (sync
 > standby), 3-node RabbitMQ with quorum queues, Redis Sentinel, and per-node HAProxy
-> ran there. Drills passed: PostgreSQL RPO 0 / ~2.8 s promotion, 301 queued messages
-> retained on broker leader loss, Redis local fallback with no 5xx, and 8,040 load-test
-> tasks completed exactly once. The lab was then destroyed to stop charges.
+> ran there. The original drills passed: PostgreSQL RPO 0 / ~2.8 s promotion, 301
+> queued messages retained on broker leader loss, Redis local fallback with no 5xx,
+> and 8,040 load-test tasks completed exactly once. That lab was destroyed to stop
+> charges.
 >
-> v1.5.0 hardening was validated locally/at configuration level, not by re-provisioning
-> AWS: Redis Cluster, quorum TTL/delivery limits and partition behavior, PgBouncer,
-> PITR restore, nginx load balancing, and Patroni/HAProxy/PgBouncer/Redis metrics and
-> alerts. The free-tier single-node demo remains non-HA by design. Remaining production
-> gaps: no live post-v1.5.0 AWS rerun, no managed LB or DNS endpoint, no production S3
-> backup bucket, and no pager-route test. See [docs/HA.md](../HA.md) and the
-> [evolution record](../evolution/v1.5.0-data-plane-hardening.md).
+> A fresh three-node lab then re-ran the v1.6.0 code on 2026-11-12 and passed four
+> drills: PostgreSQL primary loss (720/720 tasks, RPO 0, 1 s promotion), RabbitMQ
+> queue-leader loss (200/200 retained and completed, 2 s election), Redis master loss
+> in enforce mode (0 5xx, Sentinel 5.95 s, proxy 6.96 s), and API/HAProxy node failure
+> through nginx (717/720 accepted, all accepted completed; 3 client failures). That
+> run used PgBouncer on all application traffic, migrations through `0013`, and
+> reported 29/29 Prometheus targets up with 54 alert rules. It also exercised the
+> v1.5.0 quorum hardening and HA observability in AWS. The lab was destroyed after
+> capture.
+>
+> The free-tier single-node demo remains non-HA by design. The current tree implements
+> per-node nginx TLS, optional Route53 DNS, an S3 WAL-G PITR bucket, PagerDuty/Slack
+> routing, a scoped deployer role, and AWS drill scripts. The 2026-12-12 AWS run
+> measured PITR restore (7 s), per-node TLS (3/3 endpoints), Redis Sentinel failover
+> (10 s), a quorum network partition (23 s minority window, zero accepted messages
+> lost), and full AZ loss (PostgreSQL 17 s, API 20 s, RabbitMQ 24 s, node rejoin 47 s).
+> There is still no managed LB. Redis Cluster, whole-instance termination, real
+> PagerDuty/webhook delivery, and a 15-minute soak were measured on 2026-12-13; the
+> Phase 7 accelerators stayed off during the HA runs. See [docs/HA.md](../HA.md), the
+> [test-9 evidence](../../screenshots/deployment/test-9/README.md),
+> [`deploy/ha-lab/drills/`](../../deploy/ha-lab/drills/README.md), and the
+> [evolution records](../evolution/README.md).
 
 ### 9.3 Redis (if used for rate limits/cache)
 
@@ -952,11 +970,21 @@ Phase 6 is deployed and validated in the lab:
   Patroni/HAProxy/PgBouncer/Redis scrape jobs and HA alerts.
 - Drills 1–3 and the HA load test passed in the v1.4.0 lab; results are recorded in
   [docs/runbooks/failover.md](../runbooks/failover.md#drill-log). Redis Cluster, quorum
-  partition, PgBouncer, PITR, and nginx were then validated with local harnesses.
+  partition, PITR, and nginx were then validated with local harnesses.
+- A fresh three-node lab re-ran the v1.6.0 code on 2026-11-12 and exercised PgBouncer,
+  nginx, quorum queue-leader loss, Redis Sentinel, and HA observability in AWS; the
+  v1.5.0 PostgreSQL/PgBouncer path also passed (720/720 tasks, RPO 0).
+- The uncommitted 2026-12-11 hardening pass adds per-node nginx TLS, S3-backed WAL-G
+  PITR, optional Route53 DNS, PagerDuty/Slack routing, scoped AWS access, and operator
+  drill scripts. The 2026-12-12 AWS run measured PITR restore, per-node TLS, Redis
+  Sentinel, a quorum network partition, and container-level AZ loss. The 2026-12-13
+  test-9 run measured Redis Cluster, whole-instance termination, real PagerDuty/webhook
+  delivery, and a 15-minute soak with a mid-run failover.
 
-Not complete: a live post-v1.5.0 AWS rerun, a managed load balancer or DNS-based stable
-endpoint, a production S3/WAL-G backup deployment, and an alert pager-route test.
-Phase 7 is implemented and locally validated; its accelerators remain opt-in.
+Not complete: a managed load balancer or DNS-based stable endpoint, a production
+S3/WAL-G backup deployment, a real PagerDuty service tied to a human on-call or Slack
+workspace, a multi-hour soak, and a live AWS exercise of Phase 7. Phase 7 is implemented
+and locally validated; its accelerators remain opt-in and were off during the HA runs.
 
 ### Exit criteria
 
@@ -977,11 +1005,13 @@ budget rather than falling back to the database.
 
 > **Status: implemented and locally validated (v1.6.0).** Migrations `0011`–`0013`
 > add `tenant_quotas`, the archive tables, and `scheduled_events.headers`. Every
-> feature is default-off and fails open to PostgreSQL. No live AWS lab was
-> re-provisioned; validation used disposable PostgreSQL, the local API/worker
-> suites, and local harnesses. See the
-> [v1.6.0 record](../evolution/v1.6.0-optional-scaling.md) and
-> [Phase 7 internals](../internals/09-cache-quotas-tracing-archival.md).
+> feature is default-off and fails open to PostgreSQL. Validation used disposable
+> PostgreSQL, the local API/worker suites, and local harnesses. The v1.6.0 code was
+> later re-validated in a fresh AWS HA lab on 2026-11-12 with every Phase 7 flag off,
+> so that run did not exercise the accelerators themselves. See the
+> [v1.6.0 record](../evolution/v1.6.0-optional-scaling.md),
+> [Phase 7 internals](../internals/09-cache-quotas-tracing-archival.md), and the
+> [test-7 evidence](../../screenshots/deployment/test-7/README.md).
 
 ### Tasks
 
@@ -1017,13 +1047,15 @@ budget rather than falling back to the database.
 - [x] Migrations `0011`–`0013` apply from bootstrap, roll back, and re-apply.
 - [x] Archival dry-run, real run, and `make archive-data` move only old terminal
       rows; pending and recent rows stay.
-- [x] Prometheus rules validate (54 rules) and the Grafana dashboard is valid
-      JSON (45 panels, Phase 7 IDs 116–126).
+- [x] Prometheus rules validate (54 rules in the 2026-11-12 run; the current tree has
+      60) and the Grafana dashboard is valid JSON (45 panels, Phase 7 IDs 116–126).
 - [x] Cache/tenant/shard tests cover hit/miss, invalidation, defaults, weighted
       effective values, observe/enforce, and shard selection.
 - [x] Tracing tests cover header propagation across outbox and timer rows.
-- [ ] Live AWS rerun and production cache/quota calibration. Not claimed; the lab
-      remains destroyed.
+- [x] Live AWS HA rerun of the v1.6.0 code on 2026-11-12 with Phase 7 off (four
+      failover drills passed).
+- [ ] Live AWS exercise of the Phase 7 accelerators and production cache/quota
+      calibration. Not claimed.
 
 ### Schema
 

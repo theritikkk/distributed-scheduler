@@ -1,0 +1,12 @@
+==> starting the local receipt sink
+==> starting Alertmanager
+==> firing critical, warning, and info alerts
+==> waiting for notifications and the resolved lifecycle
+    sink requests: 4 (/alerts=2, /slack=2)
+==> checking the real PagerDuty Events API delivery
+    PagerDuty accepted the critical event with HTTP 202
+    Slack and default payloads reached the sink
+
+Alert delivery passed.
+  PagerDuty: real Events API v2 endpoint, key 9a1ff5...3ce2 (generated test key unless supplied)
+  Slack:     http://host.docker.internal:19099/slack (set SLACK_WEBHOOK_URL to a real workspace hook to page a channel)
