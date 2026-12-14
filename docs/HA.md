@@ -21,8 +21,8 @@ failover **9 s**). Notification delivery reached the real PagerDuty Events API
 Prometheus reported 60 alert rules and 35/35 targets up. Reports and raw logs are in
 [`test-8`](../screenshots/deployment/test-8/README.md) and
 [`test-9`](../screenshots/deployment/test-9/README.md). The lab was rebuilt after the
-termination drill and was still running at capture. It used the scoped
-`scheduler-ha-deployer` role; the no-MFA lab deviation is documented in the
+termination drill, captured, and then destroyed with `terraform destroy`. It used the
+scoped `scheduler-ha-deployer` role; the no-MFA lab deviation is documented in the
 [AWS access runbook](runbooks/aws-access.md).
 
 **Validated baseline (2026-11-12):** the v1.6.0 code was re-validated on a freshly

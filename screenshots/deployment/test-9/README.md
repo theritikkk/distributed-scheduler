@@ -416,5 +416,6 @@ base backup plus 13 WAL segments at capture.
   Redis is not authoritative for tasks.
 - The Grafana admin password appeared in an earlier operator transcript; rotate
   it or destroy the lab when evidence capture is complete.
-- The lab was still running at capture time. Destroy it with `terraform destroy`
-  after the evidence is published to stop Spot/EBS/S3 charges.
+- The lab was destroyed with `terraform destroy` on 2026-12-14 after this evidence
+  was committed. The artifact and PITR buckets are gone; this repository is the
+  only copy. Recreate it with `terraform apply` and `deploy.sh` if needed.
