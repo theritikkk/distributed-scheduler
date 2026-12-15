@@ -43,7 +43,10 @@ services:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      # ping passes as soon as the Erlang node is up, before RabbitMQ accepts
+      # AMQP connections; the services that wait for "healthy" then start,
+      # get "connection refused" and back off for up to 30 s.
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 15s
       timeout: 30s
       retries: 10
