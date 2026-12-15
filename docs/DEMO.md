@@ -253,14 +253,14 @@ docker compose restart rabbitmq
 # reconnecting, and reconciliation catches anything still missed
 ```
 
-**Poison task (invalid command)**
+**Poison task (a command that always fails)**
 ```bash
 curl -s -X POST http://YOUR_EC2_IP:3000/api/v1/tasks \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "task_name": "Poison task",
-    "command_payload": {"command": "this_command_does_not_exist"},
+    "command_payload": {"command": "false"},
     "schedule_type": "one-time",
     "next_execution_time": "<UTC time 2 minutes from now>"
   }' | jq
@@ -268,7 +268,8 @@ curl -s -X POST http://YOUR_EC2_IP:3000/api/v1/tasks \
 # then check scheduler.tasks.dlq in the RabbitMQ UI
 ```
 
-With `COMMAND_ALLOWLIST` set (say `COMMAND_ALLOWLIST=echo,printf`), a command that is
-not on the list is different: the API rejects it with `400` if it has the same list, and
+A command that does not exist on the worker image (`this_command_does_not_exist`), or
+with `COMMAND_ALLOWLIST` set (say `COMMAND_ALLOWLIST=echo,printf`) one that is not on
+the list, is different: the API rejects it with `400` if it has the same list, and
 a worker that receives one fails it on the first attempt, without retries, and
 dead-letters it with reason `command_rejected`.

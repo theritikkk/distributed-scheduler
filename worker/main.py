@@ -22,10 +22,20 @@ from prometheus_client import start_http_server
 from config import load_config
 from errors import CommandRejected, HttpRejected
 from http_task import run_http_task
-from sandbox import CommandLimits, TaskContext, command_env, describe_exit, wrap_argv
+from sandbox import (
+    CommandLimits,
+    Isolation,
+    TaskContext,
+    command_env,
+    describe_exit,
+    probe_isolation,
+    resolve_executable,
+    wrap_argv,
+)
 from db_pool import WorkerDbPool
 from outbox import OutboxEvent, enqueue_event, enqueue_events
 from metrics import (
+    COMMAND_ISOLATION,
     CONSUMER_UP,
     LEASE_HEARTBEAT_FAILURES,
     LEASE_LOST,
@@ -528,6 +538,25 @@ def command_limits() -> CommandLimits:
     )
 
 
+_ISOLATION_CACHE: dict[tuple[str, str], Isolation] = {}
+
+
+def command_isolation() -> Isolation:
+    """How task commands are isolated, probed once per configuration.
+
+    COMMAND_ISOLATION=auto uses bubblewrap namespaces when they work here and
+    otherwise runs commands without them; =namespaces makes the worker refuse to
+    start without them (see main); =off never uses them.
+    """
+    key = (CONFIG.command_isolation, CONFIG.command_network)
+    if key not in _ISOLATION_CACHE:
+        if CONFIG.command_isolation == "off":
+            _ISOLATION_CACHE[key] = Isolation(False, CONFIG.command_network, "COMMAND_ISOLATION=off")
+        else:
+            _ISOLATION_CACHE[key] = probe_isolation(CONFIG.command_network)
+    return _ISOLATION_CACHE[key]
+
+
 def execute_task(
     payload_str: str,
     timeout_sec=CONFIG.command_timeout_sec,
@@ -556,20 +585,25 @@ def execute_task(
             )
             return _truncate_output(output), err
         parts = _payload_argv(payload)
+        env = command_env(context, CONFIG.command_env_passthrough)
+        if resolve_executable(parts[0], env["PATH"]) is None:
+            # The image does not change between attempts, so retrying cannot help.
+            raise CommandRejected(f"command not found: {parts[0]}")
     except CommandRejected as exc:
         return "", exc
+    isolation = command_isolation()
     try:
         out = subprocess.run(
-            wrap_argv(parts, command_limits()),
+            wrap_argv(parts, command_limits(), isolation),
             capture_output=True,
             text=True,
             timeout=timeout_sec,
-            env=command_env(context, CONFIG.command_env_passthrough),
+            env=env,
         )
         combined = _truncate_output((out.stdout or "") + (out.stderr or ""))
         if out.returncode == 0:
             return combined, None
-        return combined, Exception(describe_exit(out.returncode))
+        return combined, Exception(describe_exit(out.returncode, isolation.enabled))
     except subprocess.TimeoutExpired as e:
         combined = _truncate_output((e.stdout or "") + (e.stderr or ""))
         return combined, e
@@ -1109,6 +1143,26 @@ def _handle_shutdown(_signum, _frame) -> None:
 
 
 def main():
+    isolation = command_isolation()
+    if isolation.enabled:
+        logger.info(
+            "task commands run in their own namespaces (network=%s)", isolation.network
+        )
+    elif CONFIG.command_isolation == "namespaces":
+        logger.error(
+            "COMMAND_ISOLATION=namespaces but namespaces are unavailable: %s",
+            isolation.detail,
+        )
+        raise SystemExit(1)
+    elif CONFIG.command_isolation == "auto":
+        logger.warning(
+            "task commands run WITHOUT namespace isolation: %s", isolation.detail
+        )
+    COMMAND_ISOLATION.labels(
+        worker_id=WORKER_ID,
+        mode="namespaces" if isolation.enabled else "none",
+        network=isolation.network if isolation.enabled else "shared",
+    ).set(1)
     start_http_server(METRICS_PORT)
     logger.info("Prometheus metrics on :%s/metrics", METRICS_PORT)
 

@@ -8,6 +8,7 @@ import main as worker_main
 from main import execute_task
 from sandbox import (
     CommandLimits,
+    Isolation,
     TaskContext,
     command_env,
     describe_exit,
@@ -89,38 +90,73 @@ def test_wrap_argv_is_a_no_op_without_limits() -> None:
     assert wrap_argv(["echo", "hi"], CommandLimits()) == ["echo", "hi"]
 
 
-def test_wrap_argv_runs_the_shim_isolated_and_without_site() -> None:
+def test_wrap_argv_uses_prlimit() -> None:
+    wrapped = wrap_argv(
+        ["echo", "hi"], CommandLimits(cpu_sec=5, max_file_mb=1), prlimit="/usr/bin/prlimit"
+    )
+    assert wrapped == [
+        "/usr/bin/prlimit",
+        "--cpu=5:6",
+        "--fsize=1048576:1048576",
+        "--",
+        "echo",
+        "hi",
+    ]
+
+
+def test_wrap_argv_falls_back_to_the_python_shim(monkeypatch) -> None:
+    import sandbox
+
+    monkeypatch.setattr(sandbox.shutil, "which", lambda _name, **_kw: None)
     wrapped = wrap_argv(["echo", "hi"], CommandLimits(cpu_sec=5, max_file_mb=1))
     assert wrapped[:3] == [sys.executable, "-I", "-S"]
     assert wrapped[3].endswith("limits_exec.py")
     assert wrapped[4:] == ["5", "0", "0", "1", "--", "echo", "hi"]
 
 
-def test_missing_executable_reports_command_not_found(monkeypatch) -> None:
-    _with_config(monkeypatch, command_cpu_sec=5)
+def test_wrap_argv_puts_limits_before_bubblewrap() -> None:
+    wrapped = wrap_argv(
+        ["echo"],
+        CommandLimits(cpu_sec=5),
+        Isolation(True, "none"),
+        prlimit="/usr/bin/prlimit",
+    )
+    assert wrapped[:3] == ["/usr/bin/prlimit", "--cpu=5:6", "--"]
+    assert wrapped[3].endswith("bwrap")
+    assert "--unshare-all" in wrapped and "--share-net" not in wrapped
+    assert wrapped[-2:] == ["--", "echo"]
+
+
+def test_missing_executable_is_rejected_without_running(monkeypatch) -> None:
+    from errors import CommandRejected
+
     output, error = execute_task('{"command": "no-such-program-xyz"}', context=CONTEXT)
-    assert "command not found: no-such-program-xyz" in output
-    assert str(error) == "exit code 127"
+    assert output == ""
+    assert isinstance(error, CommandRejected)
+    assert str(error) == "command not found: no-such-program-xyz"
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="RLIMIT_FSIZE behavior is checked on Linux")
-def test_file_size_limit_stops_a_large_write(monkeypatch, tmp_path) -> None:
-    _with_config(monkeypatch, command_max_file_mb=1)
-    target = tmp_path / "big.bin"
-    payload = (
-        '{"argv": ["dd", "if=/dev/zero", "of=%s", "bs=1048576", "count=3"]}' % target
-    )
-
-    _output, error = execute_task(payload, context=CONTEXT)
+@pytest.mark.parametrize("isolation", ["off", "auto"])
+def test_file_size_limit_stops_a_large_write(monkeypatch, isolation) -> None:
+    _with_config(monkeypatch, command_max_file_mb=1, command_isolation=isolation)
+    target = f"/tmp/limit-test-{os.getpid()}.bin"
+    payload = '{"argv": ["dd", "if=/dev/zero", "of=%s", "bs=1048576", "count=3"]}' % target
+    try:
+        _output, error = execute_task(payload, context=CONTEXT)
+    finally:
+        if os.path.exists(target):
+            assert os.path.getsize(target) <= 1024 * 1024
+            os.remove(target)
 
     assert error is not None
     assert "file size limit exceeded" in str(error)
-    assert target.stat().st_size <= 1024 * 1024
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="RLIMIT_CPU behavior is checked on Linux")
-def test_cpu_limit_stops_a_busy_loop(monkeypatch) -> None:
-    _with_config(monkeypatch, command_cpu_sec=1)
+@pytest.mark.parametrize("isolation", ["off", "auto"])
+def test_cpu_limit_stops_a_busy_loop(monkeypatch, isolation) -> None:
+    _with_config(monkeypatch, command_cpu_sec=1, command_isolation=isolation)
     payload = '{"argv": ["%s", "-c", "while True: pass"]}' % sys.executable
 
     _output, error = execute_task(payload, timeout_sec=30, context=CONTEXT)
@@ -145,6 +181,9 @@ def test_describe_exit() -> None:
     assert describe_exit(3) == "exit code 3"
     assert describe_exit(-9).startswith("killed")
     assert "terminated by SIGTERM" == describe_exit(-15)
+    assert describe_exit(152) == "exit code 152"
+    assert describe_exit(152, isolated=True).startswith("CPU time limit exceeded")
+    assert describe_exit(143, isolated=True) == "terminated by SIGTERM (exit code 143)"
 
 
 def test_worker_does_not_mutate_its_own_environment() -> None:

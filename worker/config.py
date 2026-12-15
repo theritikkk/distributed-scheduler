@@ -43,6 +43,8 @@ class WorkerConfig:
     command_memory_mb: int = 0
     command_max_processes: int = 0
     command_max_file_mb: int = 0
+    command_isolation: str = "auto"
+    command_network: str = "none"
     http_tasks_enabled: bool = False
     http_allowed_hosts: tuple[str, ...] = ()
     http_allow_private: bool = False
@@ -285,6 +287,10 @@ def load_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
         command_memory_mb=_int(values, "COMMAND_MEMORY_MB", 0, 0, 1_048_576),
         command_max_processes=_int(values, "COMMAND_MAX_PROCESSES", 0, 0, 1_000_000),
         command_max_file_mb=_int(values, "COMMAND_MAX_FILE_MB", 64, 0, 1_048_576),
+        command_isolation=_choice(
+            values, "COMMAND_ISOLATION", "auto", {"auto", "namespaces", "off"}
+        ),
+        command_network=_choice(values, "COMMAND_NETWORK", "none", {"none", "host"}),
         http_tasks_enabled=http_tasks_enabled,
         http_allowed_hosts=_hosts(values, "HTTP_TASK_ALLOWED_HOSTS"),
         http_allow_private=_bool(values, "HTTP_TASK_ALLOW_PRIVATE", False),

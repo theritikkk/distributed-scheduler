@@ -200,3 +200,16 @@ def test_production_http_tasks_need_a_signing_secret() -> None:
         load_config(env)
     config = load_config({**env, "HTTP_TASK_SIGNING_SECRET": "k" * 32})
     assert config.http_tasks_enabled is True
+
+
+def test_command_isolation_settings() -> None:
+    config = load_config(_dev_env())
+    assert (config.command_isolation, config.command_network) == ("auto", "none")
+    config = load_config(_dev_env(COMMAND_ISOLATION="Namespaces", COMMAND_NETWORK="host"))
+    assert (config.command_isolation, config.command_network) == ("namespaces", "host")
+
+
+@pytest.mark.parametrize("key, value", [("COMMAND_ISOLATION", "docker"), ("COMMAND_NETWORK", "bridge")])
+def test_rejects_unknown_isolation_settings(key: str, value: str) -> None:
+    with pytest.raises(ConfigError, match=key):
+        load_config(_dev_env(**{key: value}))

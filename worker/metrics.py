@@ -65,6 +65,12 @@ RETRY_BACKOFF = Histogram(
     buckets=(0.01, 0.05, 0.1, 0.5, 1, 2, 5, 10, 30, 60, 120, 300),
 )
 
+COMMAND_ISOLATION = Gauge(
+    "scheduler_worker_command_isolation",
+    "1 for the isolation mode task commands run with (namespaces or none)",
+    ["worker_id", "mode", "network"],
+)
+
 CONSUMER_UP = Gauge(
     "scheduler_worker_consumer_up",
     "1 while worker is connected and consuming scheduler.tasks",
