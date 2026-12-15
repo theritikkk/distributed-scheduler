@@ -10,7 +10,7 @@ import pytest
 
 import main as worker_main
 from main import execute_task
-from sandbox import TaskContext, probe_isolation
+from sandbox import Isolation, TaskContext, bwrap_argv, probe_isolation
 
 PROBE = probe_isolation()
 pytestmark = pytest.mark.skipif(not PROBE.enabled, reason=PROBE.detail)
@@ -97,7 +97,8 @@ def test_command_cannot_see_worker_processes_or_write_the_filesystem(monkeypatch
     output, error = execute_task(_python(code), context=CONTEXT)
     assert error is None, output
     pids, write = output.splitlines()
-    assert max(ast.literal_eval(pids)) < 10  # only the sandbox processes
+    if PROBE.proc == "new":
+        assert max(ast.literal_eval(pids)) < 10  # only the sandbox processes
     assert write.startswith("read-only")
     assert not os.path.exists("/usr/local/scheduler-escape")
 
@@ -109,3 +110,40 @@ def test_isolated_command_still_gets_only_the_scheduler_environment(monkeypatch)
     assert error is None, output
     assert "DATABASE_URL" not in output
     assert "SCHEDULER_EXECUTION_ID=e-1" in output
+
+
+def _bind_proc_works() -> bool:
+    import subprocess
+
+    out = subprocess.run(
+        bwrap_argv("none", "bwrap", "bind") + ["true"], capture_output=True, env={"PATH": "/usr/bin:/bin"}
+    )
+    return out.returncode == 0
+
+
+def test_shared_proc_still_hides_the_worker(monkeypatch) -> None:
+    """Under Docker the command sees the container's /proc (proc="bind"): it may
+    list the worker, but cannot read its environment or signal it."""
+    if not _bind_proc_works():
+        pytest.skip("bwrap cannot bind /proc here")
+    monkeypatch.setenv("SCHEDULER_TEST_SECRET", "hunter2")
+    monkeypatch.setattr(
+        worker_main, "command_isolation", lambda: Isolation(True, "none", "test", "bind")
+    )
+    pid = os.getpid()
+    code = (
+        "import os, signal\n"
+        "try:\n"
+        f"    print('read', b'hunter2' in open('/proc/{pid}/environ', 'rb').read())\n"
+        "except OSError as e:\n"
+        "    print('denied', e.errno)\n"
+        "try:\n"
+        f"    os.kill({pid}, 0); print('signalled')\n"
+        "except OSError as e:\n"
+        "    print('no-such-process', e.errno)\n"
+    )
+    output, error = execute_task(_python(code), context=CONTEXT)
+    assert error is None, output
+    environ, signal_line = output.splitlines()
+    assert environ.startswith("denied")
+    assert signal_line.startswith("no-such-process")

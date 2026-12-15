@@ -7,3 +7,4 @@ venv/
 .env.*
 *.egg-info/
 .pytest_cache/
+seccomp-namespaces.json

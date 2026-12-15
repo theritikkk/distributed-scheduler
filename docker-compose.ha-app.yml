@@ -10,6 +10,18 @@ x-app-host: &app-host
   extra_hosts:
     - "host.docker.internal:host-gateway"
 
+# Worker containers: no capabilities, no privilege gain, and a seccomp profile
+# that also lets bubblewrap create per-command namespaces (COMMAND_ISOLATION).
+# AppArmor's docker-default profile forbids the mounts bubblewrap makes, so it
+# is lifted for workers on AppArmor hosts; see docs/runbooks/command-isolation.md.
+x-worker-security: &worker-security
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+    - seccomp=./worker/seccomp-namespaces.json
+    - apparmor=unconfined
+
 services:
   api-gateway:
     build:
@@ -51,7 +63,7 @@ services:
       APP_ENV: production
       WORKER_ID: ${NODE_NAME}-worker-1
       METRICS_PORT: "9100"
-    <<: *app-host
+    <<: [*app-host, *worker-security]
 
   worker-2:
     build:
@@ -67,7 +79,7 @@ services:
       APP_ENV: production
       WORKER_ID: ${NODE_NAME}-worker-2
       METRICS_PORT: "9100"
-    <<: *app-host
+    <<: [*app-host, *worker-security]
 
   worker-3:
     build:
@@ -83,7 +95,7 @@ services:
       APP_ENV: production
       WORKER_ID: ${NODE_NAME}-worker-3
       METRICS_PORT: "9100"
-    <<: *app-host
+    <<: [*app-host, *worker-security]
 
   prometheus:
     image: prom/prometheus:v2.55.1

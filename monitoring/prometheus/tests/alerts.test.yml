@@ -256,3 +256,23 @@ tests:
             exp_annotations:
               summary: "Redis master has no replica (cluster) or fewer than two (sentinel)"
               description: "The elected master reports 1 connected replicas. Cluster masters need at least one replica; a Sentinel master needs two. Check replica health and placement."
+
+  # Isolation fell back under auto: alert. Deliberately off: no alert.
+  - interval: 1m
+    input_series:
+      - series: 'scheduler_worker_command_isolation{worker_id="worker-1", setting="auto", mode="none", network="shared"}'
+        values: '1x10'
+      - series: 'scheduler_worker_command_isolation{worker_id="worker-2", setting="off", mode="none", network="shared"}'
+        values: '1x10'
+      - series: 'scheduler_worker_command_isolation{worker_id="worker-3", setting="auto", mode="namespaces", network="none"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: WorkerCommandsNotIsolated
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              worker_id: worker-1
+            exp_annotations:
+              summary: "Worker worker-1 runs task commands without namespaces"
+              description: "COMMAND_ISOLATION=auto fell back, so task commands share the worker's network and can reach the database, broker and any cloud metadata endpoint. See the worker's start-up log and docs/runbooks/command-isolation.md."

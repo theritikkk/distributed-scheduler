@@ -1,6 +1,18 @@
 x-app-env: &app-env
   APP_ENV: ${APP_ENV:-production}
 
+# Worker containers: no capabilities, no privilege gain, and a seccomp profile
+# that also lets bubblewrap create per-command namespaces (COMMAND_ISOLATION).
+# AppArmor's docker-default profile forbids the mounts bubblewrap makes, so it
+# is lifted for workers on AppArmor hosts; see docs/runbooks/command-isolation.md.
+x-worker-security: &worker-security
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+    - seccomp=./worker/seccomp-namespaces.json
+    - apparmor=unconfined
+
 services:
   postgres:
     image: postgres:15-alpine
@@ -91,6 +103,7 @@ services:
       context: ./worker
       dockerfile: Dockerfile
     container_name: worker-1
+    <<: *worker-security
     restart: unless-stopped
     env_file:
       - .env
@@ -111,6 +124,7 @@ services:
       context: ./worker
       dockerfile: Dockerfile
     container_name: worker-2
+    <<: *worker-security
     restart: unless-stopped
     env_file:
       - .env
@@ -131,6 +145,7 @@ services:
       context: ./worker
       dockerfile: Dockerfile
     container_name: worker-3
+    <<: *worker-security
     restart: unless-stopped
     env_file:
       - .env
@@ -151,6 +166,7 @@ services:
       context: ./worker
       dockerfile: Dockerfile
     container_name: worker-4
+    <<: *worker-security
     restart: unless-stopped
     env_file:
       - .env
@@ -171,6 +187,7 @@ services:
       context: ./worker
       dockerfile: Dockerfile
     container_name: worker-5
+    <<: *worker-security
     restart: unless-stopped
     env_file:
       - .env
@@ -191,6 +208,7 @@ services:
       context: ./worker
       dockerfile: Dockerfile
     container_name: worker-6
+    <<: *worker-security
     restart: unless-stopped
     env_file:
       - .env
@@ -211,6 +229,7 @@ services:
       context: ./worker
       dockerfile: Dockerfile
     container_name: worker-7
+    <<: *worker-security
     restart: unless-stopped
     env_file:
       - .env
@@ -231,6 +250,7 @@ services:
       context: ./worker
       dockerfile: Dockerfile
     container_name: worker-8
+    <<: *worker-security
     restart: unless-stopped
     env_file:
       - .env
@@ -251,6 +271,7 @@ services:
       context: ./worker
       dockerfile: Dockerfile
     container_name: worker-9
+    <<: *worker-security
     restart: unless-stopped
     env_file:
       - .env
@@ -271,6 +292,7 @@ services:
       context: ./worker
       dockerfile: Dockerfile
     container_name: worker-10
+    <<: *worker-security
     restart: unless-stopped
     env_file:
       - .env

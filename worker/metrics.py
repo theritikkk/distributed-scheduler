@@ -67,8 +67,9 @@ RETRY_BACKOFF = Histogram(
 
 COMMAND_ISOLATION = Gauge(
     "scheduler_worker_command_isolation",
-    "1 for the isolation mode task commands run with (namespaces or none)",
-    ["worker_id", "mode", "network"],
+    "1 for the isolation task commands run with: setting is COMMAND_ISOLATION, "
+    "mode is what the worker got (namespaces or none)",
+    ["worker_id", "setting", "mode", "network"],
 )
 
 CONSUMER_UP = Gauge(

@@ -102,15 +102,25 @@ class Isolation:
     enabled: bool
     network: str = "none"
     detail: str = ""
+    proc: str = "new"
 
 
-def bwrap_argv(network: str = "none", bwrap: str = "bwrap") -> list[str]:
+def bwrap_argv(network: str = "none", bwrap: str = "bwrap", proc: str = "new") -> list[str]:
     """bubblewrap prefix: new user, PID, IPC, UTS and cgroup namespaces, a
-    read-only view of the container's filesystem, a private /proc, /dev and
-    /tmp, and no network unless ``network`` is ``host``."""
+    read-only view of the container's filesystem, a private /dev and /tmp, and
+    no network unless ``network`` is ``host``.
+
+    ``proc="new"`` mounts a /proc that shows only the command's own processes.
+    Docker masks parts of the container's /proc, and the kernel then refuses a
+    new proc mount inside a user namespace; ``proc="bind"`` shows the
+    container's /proc read-only instead. The command can then list the worker's
+    processes, but the user-namespace boundary still stops it reading their
+    environment or memory, and its own PID namespace stops it signalling them.
+    """
     args = [bwrap, "--unshare-all"]
     if network == "host":
         args.append("--share-net")
+    proc_args = ["--proc", "/proc"] if proc == "new" else ["--ro-bind", "/proc", "/proc"]
     return args + [
         "--die-with-parent",
         "--new-session",
@@ -119,8 +129,7 @@ def bwrap_argv(network: str = "none", bwrap: str = "bwrap") -> list[str]:
         "--ro-bind",
         "/",
         "/",
-        "--proc",
-        "/proc",
+        *proc_args,
         "--dev",
         "/dev",
         "--tmpfs",
@@ -132,25 +141,56 @@ def bwrap_argv(network: str = "none", bwrap: str = "bwrap") -> list[str]:
 
 
 def probe_isolation(network: str = "none", timeout: float = 10.0) -> Isolation:
-    """Check that bubblewrap can create namespaces here (it needs unprivileged
-    user namespaces and permission to mount inside them)."""
+    """Check that bubblewrap can create namespaces here. It needs unprivileged
+    user namespaces and permission to mount inside them; under Docker that
+    means the worker's seccomp profile (``worker/seccomp-namespaces.json``)
+    and, on AppArmor hosts, ``apparmor=unconfined``. A private /proc is tried
+    first, then the container's /proc read-only."""
     bwrap = shutil.which("bwrap")
     if bwrap is None:
         return Isolation(False, network, "bwrap is not installed")
-    try:
-        out = subprocess.run(
-            bwrap_argv(network, bwrap) + ["true"],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            env={"PATH": DEFAULT_PATH},
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return Isolation(False, network, f"bwrap probe failed: {exc}")
-    if out.returncode != 0:
+    failure = ""
+    for proc in ("new", "bind"):
+        try:
+            out = subprocess.run(
+                bwrap_argv(network, bwrap, proc) + ["true"],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                env={"PATH": DEFAULT_PATH},
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return Isolation(False, network, f"bwrap probe failed: {exc}")
+        if out.returncode == 0:
+            shown = "private /proc" if proc == "new" else "container /proc read-only"
+            return Isolation(True, network, f"bwrap {bwrap}, {shown}", proc)
         message = (out.stderr or out.stdout or "").strip()[:300]
-        return Isolation(False, network, f"bwrap probe failed: {message or out.returncode}")
-    return Isolation(True, network, f"bwrap {bwrap}")
+        failure = failure or f"bwrap probe failed: {message or out.returncode}"
+    return Isolation(False, network, failure)
+
+
+PR_SET_DUMPABLE = 4
+
+
+def protect_worker_process() -> bool:
+    """Make the worker non-dumpable (Linux).
+
+    Commands run as the worker's own user, and a process may read another
+    process's /proc/<pid>/environ and memory, or ptrace it, when both have
+    the same uid. Without this a command could read the database and broker
+    URLs from the worker even though they are kept out of its environment.
+    Non-dumpable processes need CAP_SYS_PTRACE for that. The flag is reset when
+    a child execs, so commands themselves are unaffected.
+    """
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        return libc.prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0
+    except (OSError, AttributeError):
+        return False
 
 
 def _pair(soft: int, hard: int, kind: int) -> str:
@@ -212,7 +252,9 @@ def wrap_argv(
             "--",
         ]
     if isolation is not None and isolation.enabled:
-        prefix += bwrap_argv(isolation.network, shutil.which("bwrap") or "bwrap")
+        prefix += bwrap_argv(
+            isolation.network, shutil.which("bwrap") or "bwrap", isolation.proc
+        )
     return prefix + list(argv)
 
 

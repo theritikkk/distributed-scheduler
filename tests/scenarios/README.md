@@ -44,6 +44,6 @@ Process logs go to `results/logs/` (not committed).
 - AWS behaviour: the HA drills are in
   [test-8](../../screenshots/deployment/test-8/README.md) and
   [test-9](../../screenshots/deployment/test-9/README.md).
-- The cost of the per-command resource-limit shim: about 15 ms of Python
-  start-up per command on this machine, which counts against throughput when
-  tasks are tiny. Setting every `COMMAND_*` limit to 0 skips the shim.
+- The cost of per-command limits and namespaces: these runs used the v1.8.0
+  Python shim (about 15 ms per command). Since v1.9.0 `prlimit` and bubblewrap
+  together take about 5 ms, so tiny-task throughput here is if anything low.

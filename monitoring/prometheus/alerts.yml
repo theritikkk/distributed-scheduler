@@ -50,6 +50,16 @@ groups:
           summary: "No worker consumers connected"
           description: "scheduler_worker_consumer_up is 0 for all workers."
 
+      # COMMAND_ISOLATION=auto fell back to running commands without namespaces
+      - alert: WorkerCommandsNotIsolated
+        expr: max by (worker_id) (scheduler_worker_command_isolation{setting="auto", mode="none"}) == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Worker {{ $labels.worker_id }} runs task commands without namespaces"
+          description: "COMMAND_ISOLATION=auto fell back, so task commands share the worker's network and can reach the database, broker and any cloud metadata endpoint. See the worker's start-up log and docs/runbooks/command-isolation.md."
+
       # Ack rate zero while consumer claims to be up
       - alert: WorkerAckRateZero
         expr: |

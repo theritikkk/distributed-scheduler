@@ -82,18 +82,32 @@ or `argv` as given) and runs it with `subprocess.run`, without a shell
   `SCHEDULER_ATTEMPT`, `SCHEDULER_SCHEDULED_FOR`. Nothing else from the worker
   (database or broker URLs, `.env` secrets) reaches it.
 - **Limits.** When any `COMMAND_*` limit is set, the argument list is prefixed with
-  `python -I -S limits_exec.py CPU MEM NPROC FSIZE --`. The shim sets the rlimits,
-  restores default `SIGPIPE`/`SIGXFSZ` handling (the interpreter ignores them, and
-  ignored signals survive `exec`), then `exec`s the command. A command stopped by a
+  `prlimit --cpu=N:N+1 --fsize=... --` (`sandbox.prlimit_argv`; hard limits are capped
+  at the worker's own). Where `prlimit` is missing (macOS) the older shim
+  `python -I -S limits_exec.py CPU MEM NPROC FSIZE --` does the same. `subprocess`
+  restores default `SIGPIPE`/`SIGXFSZ` handling in the child. A command stopped by a
   limit reports it (`CPU time limit exceeded (COMMAND_CPU_SEC)`, `file size limit
   exceeded`). The worker image runs as uid 10001.
+- **Namespaces.** After the limits comes `bwrap --unshare-all ... --` (`sandbox.bwrap_argv`):
+  new user, PID, IPC, UTS, cgroup and network namespaces, `/` bound read-only, a
+  private `/tmp` and `/dev`, and `--share-net` only with `COMMAND_NETWORK=host`. At
+  start-up `probe_isolation()` runs `bwrap ... true` with a fresh `/proc`, then with the
+  container's `/proc` bound read-only (Docker hides parts of `/proc`, and the kernel then
+  refuses a fresh proc mount); `main()` exits if neither works and
+  `COMMAND_ISOLATION=namespaces`, and warns if it is `auto`. bubblewrap reports a
+  signal death as `128+N`, which `describe_exit` turns back into the limit's name.
+- **Worker process.** `protect_worker_process()` sets `PR_SET_DUMPABLE=0` at start-up, so
+  commands running as uid 10001 cannot read the worker's `/proc/<pid>/environ` or memory.
+- **Missing executables.** `execute_task` resolves the executable against the command's
+  `PATH` first; one that is not on the image is rejected (`command_rejected`) rather than
+  retried.
 - **HTTP.** A `{"http": ...}` payload goes to `http_task.run_http_task()` instead: one
   request per attempt to an address checked to be public, with `Idempotency-Key` and
   an optional HMAC signature. 408/425/429/5xx and network errors retry; other 4xx and
   3xx fail at once.
 
 A payload that can never run — malformed, an executable missing from
-`COMMAND_ALLOWLIST`, HTTP tasks disabled, a refused host, an HTTP 4xx — skips the retry
+`COMMAND_ALLOWLIST` or from the worker image, HTTP tasks disabled, a refused host, an HTTP 4xx — skips the retry
 branch: it is failed on the first attempt and dead-lettered with reason
 `command_rejected` or `http_rejected`, and `scheduler_worker_tasks_rejected_total`
 counts it.

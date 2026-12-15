@@ -29,6 +29,7 @@ from sandbox import (
     command_env,
     describe_exit,
     probe_isolation,
+    protect_worker_process,
     resolve_executable,
     wrap_argv,
 )
@@ -1143,10 +1144,17 @@ def _handle_shutdown(_signum, _frame) -> None:
 
 
 def main():
+    if not protect_worker_process() and sys.platform.startswith("linux"):
+        logger.warning(
+            "could not mark the worker non-dumpable; commands running as the same "
+            "user may read its environment through /proc"
+        )
     isolation = command_isolation()
     if isolation.enabled:
         logger.info(
-            "task commands run in their own namespaces (network=%s)", isolation.network
+            "task commands run in their own namespaces (network=%s, %s)",
+            isolation.network,
+            isolation.detail,
         )
     elif CONFIG.command_isolation == "namespaces":
         logger.error(
@@ -1160,6 +1168,7 @@ def main():
         )
     COMMAND_ISOLATION.labels(
         worker_id=WORKER_ID,
+        setting=CONFIG.command_isolation,
         mode="namespaces" if isolation.enabled else "none",
         network=isolation.network if isolation.enabled else "shared",
     ).set(1)

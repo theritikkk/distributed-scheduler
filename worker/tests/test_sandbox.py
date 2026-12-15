@@ -1,6 +1,8 @@
 import dataclasses
 import os
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -190,3 +192,62 @@ def test_worker_does_not_mutate_its_own_environment() -> None:
     before = dict(os.environ)
     execute_task('{"command": "true"}', context=CONTEXT)
     assert dict(os.environ) == before
+
+
+def test_bwrap_proc_modes() -> None:
+    from sandbox import bwrap_argv
+
+    new = bwrap_argv("none", "bwrap", "new")
+    bind = bwrap_argv("none", "bwrap", "bind")
+    assert new[new.index("--proc") + 1] == "/proc"
+    assert "--proc" not in bind
+    i = bind.index("/proc")
+    assert bind[i - 1] == "--ro-bind" and bind[i + 1] == "/proc"
+
+
+def test_wrap_argv_uses_the_probed_proc_mode() -> None:
+    argv = wrap_argv(["true"], CommandLimits(), Isolation(True, "none", "", "bind"))
+    assert "--proc" not in argv and argv[-1] == "true"
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="prctl is Linux-only")
+def test_worker_process_is_unreadable_by_its_commands(tmp_path) -> None:
+    """A command runs as the worker's user; without protect_worker_process it
+    could read the worker's environment through /proc/<pid>/environ."""
+    import shutil
+    import tempfile
+
+    work = tempfile.mkdtemp(prefix="dumpable-")
+    os.chmod(work, 0o755)
+    try:
+        shutil.copy(Path(__file__).resolve().parents[1] / "sandbox.py", work)
+        script = Path(work) / "probe.py"
+        script.write_text(
+            "import os, subprocess, sys\n"
+            "sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))\n"
+            "import sandbox\n"
+            "def read():\n"
+            "    r = subprocess.run(['cat', f'/proc/{os.getpid()}/environ'],\n"
+            "                       capture_output=True, env={'PATH': '/usr/bin:/bin'})\n"
+            "    return b'hunter2' in r.stdout\n"
+            "before = read()\n"
+            "protected = sandbox.protect_worker_process()\n"
+            "print(before, protected, read())\n"
+        )
+        os.chmod(script, 0o644)
+        os.chmod(Path(work) / "sandbox.py", 0o644)
+        kwargs = {}
+        if os.geteuid() == 0:  # root bypasses the check; run as an ordinary user
+            kwargs = {"user": 65534, "group": 65534, "extra_groups": []}
+        out = subprocess.run(
+            [sys.executable, "-I", str(script)],
+            capture_output=True,
+            text=True,
+            env={"PATH": "/usr/bin:/bin", "SECRET": "hunter2"},
+            cwd=work,
+            **kwargs,
+        )
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.split() == ["True", "True", "False"]

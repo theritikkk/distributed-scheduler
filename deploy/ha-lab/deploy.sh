@@ -359,6 +359,12 @@ ensure_env PAGERDUTY_ROUTING_KEY "${PAGERDUTY_ROUTING_KEY:-}"
 ensure_env SLACK_WEBHOOK_URL "${SLACK_WEBHOOK_URL:-}"
 ensure_env SLACK_CHANNEL "${SLACK_CHANNEL:-#alerts}"
 ensure_env ALERTMANAGER_DEFAULT_WEBHOOK "${ALERTMANAGER_DEFAULT_WEBHOOK:-}"
+# Task commands must run in their own namespaces here: the instance metadata
+# service allows two hops (containers need the instance role for WAL-G), so a
+# command on the worker's network could fetch the role's credentials.
+ensure_env COMMAND_ISOLATION namespaces
+ensure_env COMMAND_NETWORK none
+ensure_env COMMAND_ENV_PASSTHROUGH ""
 rm -f "$STAGE/app/.env.bak"
 chmod 600 "$STAGE/app/.env"
 install -m 600 "$STAGE/app/.env" "$ENV_FILE"
@@ -611,6 +617,12 @@ NODE3_IP=$NODE3_IP
 ETCD_INITIAL_CLUSTER=$ETCD_INITIAL_CLUSTER
 ENV
 chmod 600 .env
+
+if [ "\$(sysctl -n user.max_user_namespaces 2>/dev/null || echo 0)" = "0" ]; then
+  echo 'user.max_user_namespaces=15000' > /etc/sysctl.d/98-scheduler-userns.conf
+  sysctl -q -p /etc/sysctl.d/98-scheduler-userns.conf
+  echo "enabled user namespaces for per-command isolation on $node"
+fi
 
 sed -i '/^# scheduler-ha-lab/,/^# end scheduler-ha-lab/d' /etc/hosts 2>/dev/null || true
 cat >> /etc/hosts <<HOSTS
