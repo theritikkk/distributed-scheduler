@@ -13,7 +13,9 @@ from main import execute_task
 from sandbox import Isolation, TaskContext, bwrap_argv, probe_isolation
 
 PROBE = probe_isolation()
-pytestmark = pytest.mark.skipif(not PROBE.enabled, reason=PROBE.detail)
+# CI sets REQUIRE_COMMAND_ISOLATION so these fail instead of skipping there.
+REQUIRED = os.environ.get("REQUIRE_COMMAND_ISOLATION") == "1"
+pytestmark = pytest.mark.skipif(not PROBE.enabled and not REQUIRED, reason=PROBE.detail)
 CONTEXT = TaskContext(task_id="t-1", execution_id="e-1", attempt=1, scheduled_for="s")
 
 
@@ -124,7 +126,7 @@ def _bind_proc_works() -> bool:
 def test_shared_proc_still_hides_the_worker(monkeypatch) -> None:
     """Under Docker the command sees the container's /proc (proc="bind"): it may
     list the worker, but cannot read its environment or signal it."""
-    if not _bind_proc_works():
+    if not _bind_proc_works() and not REQUIRED:
         pytest.skip("bwrap cannot bind /proc here")
     monkeypatch.setenv("SCHEDULER_TEST_SECRET", "hunter2")
     monkeypatch.setattr(

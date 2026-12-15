@@ -136,8 +136,15 @@ jobs:
           pip install -r worker/requirements.txt -r requirements-dev.txt
       - name: Initialize test database
         run: psql "$DATABASE_URL" -f database/init.sql
+      - name: Install bubblewrap and allow user namespaces
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Test with coverage
         working-directory: worker
+        env:
+          REQUIRE_COMMAND_ISOLATION: "1"
         run: python -m pytest tests -q --cov=main --cov=config --cov=metrics --cov=rabbit_topology --cov=db_pool --cov=outbox --cov=sandbox --cov=http_task --cov=errors --cov-fail-under=60
       - name: Import smoke test
         working-directory: worker

@@ -271,10 +271,10 @@ See the [Phase 7 runbook](docs/runbooks/phase7-scaling.md).
 ```bash
 git clone https://github.com/theritikkk/distributed-scheduler.git
 cd distributed-scheduler
-cp .env.example .env
-# Fill in all passwords, JWT_SECRET and HTTP_TASK_SIGNING_SECRET before starting:
-#   openssl rand -hex 32   (once for each secret)
+scripts/new-env.sh
 ```
+
+This copies `.env.example` to `.env` with random database, broker and Grafana passwords, `JWT_SECRET` and `HTTP_TASK_SIGNING_SECRET`. To fill `.env` by hand instead, replace every `your_...` placeholder (`openssl rand -hex 32` for each secret); the API and workers refuse to start with the placeholders.
 
 ### 2. Start everything
 
@@ -287,7 +287,10 @@ docker compose up -d --build
 ```bash
 docker compose ps                        # all containers should show Up
 curl http://localhost:3000/health        # {"status":"ok","service":"api-gateway","version":"dev"}
+make compose-smoke                       # one command task and one rejected task end to end
 ```
+
+`make compose-smoke` also checks that the workers run as uid 10001 and that commands cannot read the worker's secrets. CI runs the same test on every push with `--expect-isolation`, which also requires per-command namespaces ([command isolation runbook](docs/runbooks/command-isolation.md)).
 
 ### Service endpoints
 

@@ -1,4 +1,4 @@
-.PHONY: build proto docker-up docker-down lint test alert-test alertmanager-test alert-delivery-test soak-test soak-verify concurrency-test db-init migrate migrate-up migrate-bootstrap migrate-status migrate-baseline migrate-rollback migrate-create archive-data aws-preflight
+.PHONY: build proto docker-up docker-down lint test compose-smoke alert-test alertmanager-test alert-delivery-test soak-test soak-verify concurrency-test db-init migrate migrate-up migrate-bootstrap migrate-status migrate-baseline migrate-rollback migrate-create archive-data aws-preflight
 
 PYTHON ?= python3
 DATABASE_URL ?= postgresql://scheduler:scheduler_secret@localhost:5432/distributed_scheduler
@@ -34,6 +34,9 @@ test:
 	cd coordinator && $(PYTHON) -m pytest tests
 	cd worker && $(PYTHON) -m pytest tests
 	$(PYTHON) -m pytest tests
+
+compose-smoke:
+	python3 tests/compose-smoke/smoke.py --compose
 
 alert-test:
 	docker run --rm --entrypoint /bin/promtool \
