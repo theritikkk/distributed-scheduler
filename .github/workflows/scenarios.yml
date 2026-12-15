@@ -1,0 +1,131 @@
+name: Scenarios
+
+# Runs the local scenario scripts (tests/scenarios) on a GitHub-hosted runner
+# and uploads their JSON results. Manual only: the full set takes about 25
+# minutes. Standard runners for public repositories have 4 vCPUs (2 for
+# private ones); the job records what it got. These are still one-machine
+# measurements, not AWS results.
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenarios:
+        description: Scenario scripts to run, space-separated, without .py
+        default: features_e2e two_coordinators db_pool_saturation slow_database result_backlog shared_rate_limit capacity nginx_edge_limit
+        required: true
+
+jobs:
+  scenarios:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: scheduler
+          POSTGRES_PASSWORD: scheduler_secret
+          POSTGRES_DB: scenarios
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U scheduler -d scenarios"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      rabbitmq:
+        image: rabbitmq:3.12-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: scheduler
+          RABBITMQ_DEFAULT_PASS: scheduler_secret
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q check_running"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    env:
+      SCENARIO_DATABASE_URL: postgresql://scheduler:scheduler_secret@localhost:5432/scenarios
+      RABBITMQ_URL: amqp://scheduler:scheduler_secret@localhost:5672
+      REDIS_URL: redis://localhost:6379
+      K6_VERSION: v0.54.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: api-gateway/package-lock.json
+
+      - name: Record the machine
+        run: |
+          {
+            echo "## Machine"
+            echo
+            echo "- vCPUs: $(nproc)"
+            echo "- CPU: $(lscpu | sed -n 's/^Model name: *//p')"
+            echo "- Memory: $(free -g | awk '/^Mem:/ {print $2}') GiB"
+            echo "- Commit: ${GITHUB_SHA::7}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          nproc
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r coordinator/requirements.txt -r worker/requirements.txt -r requirements-dev.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nginx bubblewrap util-linux
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          curl -fsSL "https://github.com/grafana/k6/releases/download/${K6_VERSION}/k6-${K6_VERSION}-linux-amd64.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP"
+          echo "K6=$RUNNER_TEMP/k6-${K6_VERSION}-linux-amd64/k6" >> "$GITHUB_ENV"
+          (cd api-gateway && npm ci && npm run build)
+
+      - name: Run scenarios
+        working-directory: tests/scenarios
+        env:
+          SCENARIOS: ${{ inputs.scenarios }}
+        run: |
+          # Drop the committed results so the summary and artifact hold only this run.
+          find results -maxdepth 1 -name '*.json' -delete
+          failed=""
+          for name in $SCENARIOS; do
+            echo "::group::$name"
+            if ! timeout 1200 python "$name.py"; then
+              failed="$failed $name"
+            fi
+            echo "::endgroup::"
+          done
+          {
+            echo "## Results"
+            echo
+            for name in $SCENARIOS; do
+              if [ -f "results/$name.json" ]; then
+                echo "<details><summary>$name</summary>"
+                echo
+                echo '```json'
+                cat "results/$name.json"
+                echo '```'
+                echo "</details>"
+              fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$failed" ]; then
+            echo "failed:$failed"
+            exit 1
+          fi
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scenario-results-${{ github.run_number }}
+          path: tests/scenarios/results/
+          if-no-files-found: warn

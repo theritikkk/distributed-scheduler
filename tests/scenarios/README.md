@@ -25,6 +25,13 @@ python two_coordinators.py                        # each script writes results/<
 `nginx_edge_limit.py` needs `nginx` and `openssl`; `capacity.py` needs `k6`.
 Process logs go to `results/logs/` (not committed).
 
+On GitHub: **Actions → Scenarios → Run workflow** runs any subset on a
+GitHub-hosted runner (4 vCPUs for a public repository, 2 for a private one)
+with PostgreSQL 16, RabbitMQ 3.12 and Redis 7 as service containers. The run
+summary shows the machine and each result, and the JSON files and process logs
+are uploaded as an artifact. Copy a result into `results/` only with a note of
+where it came from; the table below is from the 2-vCPU machine.
+
 ## Results (2026-12-14)
 
 | Scenario | Script | Result |
