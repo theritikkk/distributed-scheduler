@@ -30,6 +30,7 @@ from internal.queue import (
 from internal.queue.rabbitmq_metrics import start_rabbitmq_queue_metrics_poller
 from internal.queue.topology import DUE_QUEUE, RESULT_QUEUE, TASK_QUEUE
 from internal.registry import Registry
+from internal.scheduling import TZDATA_MISSING, timezone_data_available
 from internal.tracing import configure_tracing
 
 logging.basicConfig(
@@ -76,6 +77,10 @@ def get_db_conn():
 
 
 def main():
+    if not timezone_data_available():
+        logger.critical(TZDATA_MISSING)
+        sys.exit(1)
+
     start_http_server(METRICS_PORT)
     logger.info("Prometheus metrics listening on :%s/metrics", METRICS_PORT)
 

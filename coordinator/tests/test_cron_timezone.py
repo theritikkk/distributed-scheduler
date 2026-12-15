@@ -51,3 +51,16 @@ def test_next_run_for_task_uses_the_time_zone() -> None:
     )
     assert base == dispatch == _utc("2026-12-16T03:30:00Z")
     assert base.tzinfo == timezone.utc
+
+
+def test_timezone_data_check(monkeypatch) -> None:
+    from internal import scheduling
+
+    assert scheduling.timezone_data_available()
+
+    def missing(name):
+        raise scheduling.ZoneInfoNotFoundError(name)
+
+    monkeypatch.setattr(scheduling, "ZoneInfo", missing)
+    assert not scheduling.timezone_data_available()
+    assert "pip install -r coordinator/requirements.txt" in scheduling.TZDATA_MISSING

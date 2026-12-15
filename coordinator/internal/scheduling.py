@@ -57,6 +57,23 @@ def compute_dispatch_at(
     return base + timedelta(seconds=stable_offset(task_id, window))
 
 
+TZDATA_MISSING = (
+    "IANA time zone data is missing, so tasks with a time zone would run on UTC "
+    "wall-clock times. Install it with `pip install -r coordinator/requirements.txt` "
+    "(the tzdata package) or the operating system's tzdata package."
+)
+
+
+def timezone_data_available(probe: str = "America/New_York") -> bool:
+    """True when zoneinfo can load a real zone. Slim images and some virtualenvs
+    have no system zoneinfo, and the tzdata package is then the only source."""
+    try:
+        ZoneInfo(probe)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return False
+    return True
+
+
 @lru_cache(maxsize=256)
 def _zone(name: str) -> ZoneInfo | None:
     if name in ("", "UTC"):
