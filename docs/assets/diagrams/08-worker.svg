@@ -31,7 +31,7 @@ text{fill:var(--ink);font:13px Overpass,"Segoe UI",Helvetica,Arial,sans-serif}
 <rect class="b" x="26" y="212" width="258" height="52" rx="8"/><text class="h" x="40" y="234">slot 2</text><text class="s" x="40" y="253">own connection · prefetch 1</text>
 <rect class="b" x="26" y="274" width="258" height="52" rx="8"/><text class="h" x="40" y="296">… up to slot 8</text><text class="s" x="40" y="315">WORKER_CONCURRENCY, default 1</text>
 <rect class="b" x="26" y="346" width="258" height="52" rx="8"/><text class="h" x="40" y="368">DB connection pool</text><text class="s" x="40" y="387">ThreadedConnectionPool</text>
-<rect class="b" x="26" y="418" width="258" height="52" rx="8"/><text class="h" x="40" y="440">command runner</text><text class="s" x="40" y="459">no shell · minimal env · rlimits · or HTTP</text>
+<rect class="b" x="26" y="418" width="258" height="52" rx="8"/><text class="h" x="40" y="440">command runner</text><text class="s" x="40" y="459">no shell · namespaces · rlimits · or HTTP</text>
 <rect class="b" x="26" y="490" width="258" height="52" rx="8"/><text class="h" x="40" y="512">SIGTERM</text><text class="s" x="40" y="531">stop consuming, finish in-flight</text>
 <path class="r" d="M284 176H320V40H508"/><text class="lb lr c" x="414" y="32">basic_consume</text>
 <rect class="q" x="510" y="24" width="260" height="32" rx="16"/><text class="c" x="640" y="45">message from scheduler.tasks</text>
