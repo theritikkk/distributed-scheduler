@@ -702,7 +702,9 @@ rebuild (7 s, marker row recovered); see
 destroyed on 2026-12-14. These runs and the 2026-12-14 audit fixes are recorded in the
 [v1.7.0 record](docs/evolution/v1.7.0-aws-hardening-and-audit-fixes.md); the task features
 and local scenario measurements that followed are in the
-[v1.8.0 record](docs/evolution/v1.8.0-task-controls-and-scenarios.md). v1.6.0 also added default-off
+[v1.8.0 record](docs/evolution/v1.8.0-task-controls-and-scenarios.md), and per-command isolation
+and the Compose smoke test in the
+[v1.9.0 record](docs/evolution/v1.9.0-command-isolation-and-operations.md). v1.6.0 also added default-off
 Phase 7 accelerators — read/idempotency caches, weighted tenant quotas, sharded ingress,
 W3C tracing, and bounded archival — validated locally against disposable PostgreSQL and
 the repository suites; they stayed off during the AWS re-validation. See the
