@@ -83,6 +83,9 @@ def _allowlist(env: Mapping[str, str], key: str) -> tuple[str, ...]:
     return entries
 
 
+PLACEHOLDER_SIGNING_SECRET = "your_long_random_signing_secret_min_32_chars"
+
+
 def _env_names(env: Mapping[str, str], key: str) -> tuple[str, ...]:
     """Comma-separated environment variable names passed to task commands."""
     from sandbox import parse_env_names
@@ -228,6 +231,15 @@ def load_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
 
     http_tasks_enabled = _bool(values, "HTTP_TASKS_ENABLED", False)
     http_signing_secret = _read(values, "HTTP_TASK_SIGNING_SECRET") or ""
+    if (
+        http_tasks_enabled
+        and is_production
+        and http_signing_secret == PLACEHOLDER_SIGNING_SECRET
+    ):
+        raise ConfigError(
+            "HTTP_TASK_SIGNING_SECRET still has the .env.example placeholder; "
+            "set a random value (openssl rand -hex 32) or HTTP_TASKS_ENABLED=false"
+        )
     if http_tasks_enabled and len(http_signing_secret) < 32:
         if is_production:
             raise ConfigError(

@@ -198,6 +198,10 @@ def test_production_http_tasks_need_a_signing_secret() -> None:
     env = _dev_env(APP_ENV="production", HTTP_TASKS_ENABLED="true")
     with pytest.raises(ConfigError, match="HTTP_TASK_SIGNING_SECRET"):
         load_config(env)
+    with pytest.raises(ConfigError, match="placeholder"):
+        load_config(
+            {**env, "HTTP_TASK_SIGNING_SECRET": "your_long_random_signing_secret_min_32_chars"}
+        )
     config = load_config({**env, "HTTP_TASK_SIGNING_SECRET": "k" * 32})
     assert config.http_tasks_enabled is True
 

@@ -365,6 +365,12 @@ ensure_env ALERTMANAGER_DEFAULT_WEBHOOK "${ALERTMANAGER_DEFAULT_WEBHOOK:-}"
 ensure_env COMMAND_ISOLATION namespaces
 ensure_env COMMAND_NETWORK none
 ensure_env COMMAND_ENV_PASSTHROUGH ""
+# HTTP tasks: on, signed, and limited to public addresses. An explicit
+# HTTP_TASKS_ENABLED=false in an existing deployment .env is kept.
+ensure_env HTTP_TASKS_ENABLED true
+ensure_env HTTP_TASK_SIGNING_SECRET "$(openssl rand -hex 32)"
+ensure_env HTTP_TASK_ALLOW_PRIVATE false
+ensure_env HTTP_TASK_ALLOWED_HOSTS ""
 rm -f "$STAGE/app/.env.bak"
 chmod 600 "$STAGE/app/.env"
 install -m 600 "$STAGE/app/.env" "$ENV_FILE"

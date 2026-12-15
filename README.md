@@ -270,7 +270,8 @@ See the [Phase 7 runbook](docs/runbooks/phase7-scaling.md).
 git clone https://github.com/theritikkk/distributed-scheduler.git
 cd distributed-scheduler
 cp .env.example .env
-# Fill in all passwords and JWT_SECRET before starting
+# Fill in all passwords, JWT_SECRET and HTTP_TASK_SIGNING_SECRET before starting:
+#   openssl rand -hex 32   (once for each secret)
 ```
 
 ### 2. Start everything
@@ -420,10 +421,10 @@ Copy `.env.example` to `.env`. Change every password and `JWT_SECRET` before dep
 | `COMMAND_MEMORY_MB` / `COMMAND_MAX_PROCESSES` | Address-space and process limits per command (default `0` = off; runtimes such as the JVM or Node reserve large address spaces, and the process limit counts every process of the worker's user). Limits are applied with `prlimit` (about 1 ms per command) |
 | `COMMAND_ISOLATION` | `auto` (default): run each command in its own namespaces with bubblewrap, falling back with a warning where the host does not allow it; `namespaces`: refuse to start without them; `off`. See the [command isolation runbook](docs/runbooks/command-isolation.md) |
 | `COMMAND_NETWORK` | `none` (default): isolated commands have no network; `host`: they share the worker's |
-| `HTTP_TASKS_ENABLED` | Allow `{"http": ...}` task payloads (default `false`; set on the API and the workers) |
+| `HTTP_TASKS_ENABLED` | Allow `{"http": ...}` task payloads (code default `false`; `.env.example` and the HA lab deploy set `true`; the API and workers read the same `.env`) |
 | `HTTP_TASK_ALLOWED_HOSTS` | Hosts HTTP tasks may call: exact names or `*.example.com` (subdomains only). Empty allows any public host |
 | `HTTP_TASK_ALLOW_PRIVATE` | Let HTTP tasks reach loopback, private and link-local addresses (default `false`; for local testing only) |
-| `HTTP_TASK_SIGNING_SECRET` | HMAC key for `X-Scheduler-Signature`; required (32+ characters) when HTTP tasks are enabled with `APP_ENV=production` |
+| `HTTP_TASK_SIGNING_SECRET` | HMAC key for `X-Scheduler-Signature`; required (32+ characters, not the `.env.example` placeholder) when HTTP tasks are enabled with `APP_ENV=production`. The HA lab deploy generates one |
 | `WORKER_CONCURRENCY` | Consumer threads per worker process, `1`–`8` (default `1`) |
 | `HEARTBEAT_INTERVAL_SEC` | Worker registration heartbeat interval (default `20`) |
 | `EXECUTION_LEASE_SEC` | Worker execution lease duration (default `60`) |
