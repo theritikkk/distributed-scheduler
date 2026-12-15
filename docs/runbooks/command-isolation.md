@@ -92,7 +92,7 @@ delete the `seccomp=` line from the worker's `security_opt`.
 | Debian or Ubuntu with AppArmor | The Compose files set `apparmor=unconfined` for workers, since `docker-default` forbids mounts. |
 | Ubuntu 23.10 and later | Also `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0` (persist it in `/etc/sysctl.d/`); otherwise the probe fails and `auto` falls back. |
 | `user.max_user_namespaces=0` (some RHEL-family images) | `sudo sysctl user.max_user_namespaces=15000`. The HA lab deploy does this on each node. |
-| Docker Desktop (macOS, Windows) | Should work: its Linux VM allows user namespaces and has no AppArmor. Check the start-up log. |
+| Docker Desktop | Works on macOS (verified on Apple silicon); Windows not tested. Check the start-up log. |
 | Kubernetes | Not covered here. Give the worker pod an equivalent seccomp profile, or run with `COMMAND_ISOLATION=off`. |
 
 ## Verified
@@ -107,13 +107,16 @@ delete the `seccomp=` line from the worker's `security_opt`.
     `/proc` read-only; commands get hostname `task`, cannot read the worker's
     environment, and a CPU or file-size limit is reported as such (exit 152
     and 153 from bubblewrap).
-  - The real worker image was not built here (Docker Hub is blocked from this
-    environment); the CI Compose smoke test runs it.
+- Docker Desktop on an Apple-silicon MacBook Air (2026-12-15), the real
+  images from `docker compose up --build`: the worker logged
+  `task commands run in their own namespaces (network=none, bwrap /usr/bin/bwrap, container /proc read-only)`
+  and `make compose-smoke` passed (uid 10001, no worker secrets in the command's
+  environment, worker environment unreadable, missing executable rejected on
+  attempt 1).
 - `worker/tests/test_isolation.py` and `test_sandbox.py` run the namespace,
   network, `/tmp`, read-only and `/proc` checks wherever bwrap works, including
   the CI worker job.
-- Not run: the HA lab on Amazon Linux 2023, Docker Desktop, and an Ubuntu host
-  with AppArmor.
+- Not run: the HA lab on Amazon Linux 2023 and an Ubuntu host with AppArmor.
 
 ## Cost
 
