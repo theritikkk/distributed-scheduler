@@ -158,7 +158,9 @@ Indexes: `tasks(dispatch_at) WHERE status IN ('pending','scheduled')`, `tasks(ne
 
 ### Database migrations
 
-`database/init.sql` remains the bootstrap for a fresh database. Existing databases are adopted once and then upgraded with the versioned runner:
+`database/init.sql` remains the bootstrap for a fresh database. Existing databases are adopted once and then upgraded with the versioned runner.
+
+Under Docker Compose this happens on every `docker compose up`: a one-shot `migrate` service runs `scripts/migrate.py bootstrap` after PostgreSQL is healthy, and the API, coordinator and workers start only once it has exited successfully. Set `MIGRATE_TARGET=0004` (in the shell or `.env`) to stop at a version during a staged rollout, and see what it did with `docker compose logs migrate`. Outside Compose, or for the other commands:
 
 ```bash
 # Fresh database: create the bootstrap schema, record the baseline, apply pending changes
